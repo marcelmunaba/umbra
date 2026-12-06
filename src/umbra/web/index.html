@@ -55,7 +55,20 @@
 
   .chat { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); min-height: 0; }
   .chat-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  .chat-head .title { font-weight: 600; }
+  .chat-head .title { font-weight: 600; line-height: 1.2; }
+  .chat-head .status { display: block; white-space: nowrap; font-size: 11.5px; font-weight: 400; color: var(--muted); }
+  .status .live { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--up); margin-right: 5px; vertical-align: 1px; box-shadow: 0 0 6px var(--up); }
+  .bot-row { display: flex; gap: 8px; align-items: flex-start; align-self: flex-start; max-width: 96%; }
+  .bot-row .msg { max-width: none; }
+  .avatar { flex: none; width: 30px; height: 30px; }
+  .avatar.big { width: 34px; height: 34px; }
+  .avatar .eye { fill: #e8eeff; transform-box: fill-box; transform-origin: center; animation: blinkeye 5s infinite; }
+  .avatar .halo { opacity: .55; }
+  .avatar.thinking .eye { animation: scan 0.9s ease-in-out infinite alternate; fill: #a9bcff; }
+  .avatar.thinking .halo { animation: glow 1.2s ease-in-out infinite alternate; }
+  @keyframes blinkeye { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+  @keyframes scan { from { transform: translateX(-1.6px); } to { transform: translateX(1.6px); } }
+  @keyframes glow { from { opacity: .3; } to { opacity: .9; } }
   .log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
   .msg { max-width: 92%; padding: 9px 12px; border-radius: 12px; }
   .msg.user { align-self: flex-end; background: #1d2440; border: 1px solid #2c3870; }
@@ -80,6 +93,25 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="rb-visor" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8EEFF"/><stop offset="1" stop-color="#7F9BFF"/></linearGradient>
+    <radialGradient id="rb-halo"><stop offset="0.55" stop-color="#8fa8ff" stop-opacity="0"/><stop offset="0.8" stop-color="#8fa8ff" stop-opacity=".6"/><stop offset="1" stop-color="#8fa8ff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <symbol id="robot" viewBox="0 0 40 40">
+    <circle class="halo" cx="20" cy="21" r="19" fill="url(#rb-halo)"/>
+    <!-- antenna with a small eclipse -->
+    <line x1="20" y1="9" x2="20" y2="5.5" stroke="#5a6176" stroke-width="1.4"/>
+    <circle cx="20" cy="4" r="2.6" fill="url(#rb-visor)"/><circle cx="20.6" cy="3.6" r="2.3" fill="#07080b"/>
+    <!-- head -->
+    <rect x="7" y="9" width="26" height="22" rx="8" fill="#151821" stroke="#2c3348"/>
+    <rect x="4.5" y="17" width="2.5" height="7" rx="1.2" fill="#2c3348"/><rect x="33" y="17" width="2.5" height="7" rx="1.2" fill="#2c3348"/>
+    <!-- visor -->
+    <rect x="10.5" y="14" width="19" height="10" rx="5" fill="#07080b" stroke="url(#rb-visor)" stroke-width="1"/>
+    <circle class="eye" cx="16" cy="19" r="2"/><circle class="eye" cx="24" cy="19" r="2"/>
+    <rect x="16" y="26.5" width="8" height="1.6" rx=".8" fill="#2c3348"/>
+  </symbol>
+</svg>
 <header>
   <div class="brand">
     <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8EEFF"/><stop offset="1" stop-color="#7F9BFF"/></linearGradient></defs><circle cx="32" cy="32" r="15" fill="url(#r)"/><circle cx="33.4" cy="31" r="13.6" fill="#07080b"/></svg>
@@ -93,7 +125,8 @@
   <section class="dash" id="dash"><div class="empty">Loading…</div></section>
   <section class="chat">
     <div class="chat-head">
-      <span class="title">Ask umbra</span>
+      <svg class="avatar big" id="head-avatar"><use href="#robot"/></svg>
+      <span class="title">Umbra<span class="status"><span class="live"></span>local · offline</span></span>
       <span class="spacer"></span>
       <select class="btn" id="model" title="Ollama model"></select>
       <button class="btn" id="reset" title="Start a new conversation">New chat</button>
@@ -101,7 +134,7 @@
     <div class="log" id="log"></div>
     <div class="starters" id="starters"></div>
     <form id="form">
-      <textarea id="q" placeholder="Ask about your portfolio…" rows="1"></textarea>
+      <textarea id="q" placeholder="Ask Umbra about your portfolio…" rows="1"></textarea>
       <button class="send" id="send">Ask</button>
     </form>
     <div class="note">Runs on your computer with a local model. General analysis, not financial advice.</div>
@@ -236,9 +269,29 @@ function bubble(kind, html) {
   const div = document.createElement("div");
   div.className = "msg " + kind;
   div.innerHTML = html;
-  $("log").appendChild(div);
+  if (kind.startsWith("bot")) {
+    const row = document.createElement("div");
+    row.className = "bot-row";
+    row.innerHTML = `<svg class="avatar"><use href="#robot"/></svg>`;
+    row.appendChild(div);
+    $("log").appendChild(row);
+  } else {
+    $("log").appendChild(div);
+  }
   $("log").scrollTop = $("log").scrollHeight;
   return div;
+}
+
+function thinking(on, bot) {
+  $("head-avatar").classList.toggle("thinking", on);
+  bot?.parentElement?.querySelector(".avatar")?.classList.toggle("thinking", on);
+}
+
+function greet() {
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const facts = D && !D.empty ? ` I've read your tracker up to <b>${monthName(D.latest)}</b>.` : "";
+  bubble("bot", `<p>${hello}. I'm <b>Umbra</b>, your portfolio robot. I run on this computer and nothing leaves it.${facts}</p><p>Ask me about your totals, how things changed, or what I think of your allocation.</p>`);
 }
 
 async function ask(question) {
@@ -247,6 +300,7 @@ async function ask(question) {
   busy = true; $("send").disabled = true; $("starters").style.display = "none";
   bubble("user", esc(question));
   const bot = bubble("bot cursor", "");
+  thinking(true, bot);
   const tools = document.createElement("div"), body = document.createElement("div");
   bot.append(tools, body);
   let text = "";
@@ -272,6 +326,7 @@ async function ask(question) {
     bot.classList.add("err"); body.textContent = "Lost the connection to umbra: " + e.message;
   }
   bot.classList.remove("cursor");
+  thinking(false, bot);
   busy = false; $("send").disabled = false; $("q").focus();
 }
 
@@ -285,7 +340,7 @@ $("q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDef
 $("reset").onclick = async () => {
   if (busy) return;
   await fetch("/api/reset", { method: "POST", headers: H, body: "{}" });
-  $("log").innerHTML = ""; $("starters").style.display = "";
+  $("log").innerHTML = ""; $("starters").style.display = ""; greet();
 };
 $("reimport").onclick = async () => {
   const b = $("reimport"); b.disabled = true; b.textContent = "Importing…";
@@ -303,7 +358,7 @@ async function models() {
   sel.innerHTML = r.models.map((m) => `<option ${m === r.current || m === r.current + ":latest" ? "selected" : ""}>${esc(m)}</option>`).join("");
   sel.onchange = () => fetch("/api/model", { method: "POST", headers: H, body: JSON.stringify({ model: sel.value }) });
 }
-load(); models();
+load().then(greet); models();
 </script>
 </body>
 </html>
