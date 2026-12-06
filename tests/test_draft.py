@@ -21,7 +21,7 @@ def test_traced_draft_matches_the_total_every_month(tmp_path):
 def test_init_writes_a_mapping_that_imports_with_a_check(tmp_path, monkeypatch):
     monkeypatch.setenv("UMBRA_HOME", str(tmp_path))
     wb = build_long_sample(tmp_path / "tracker.xlsx")
-    assert main(["init", str(wb), "--yes"]) == 0
+    assert main(["init", str(wb), "--yes", "--classify", "none"]) == 0
     m = yaml.safe_load((tmp_path / "mapping.yaml").read_text())
     assert m["checks"] and m["base_currency"] == "EUR"
     assert main(["--db", str(tmp_path / "p.db"), "import", str(wb)]) == 0

@@ -2,7 +2,7 @@
   <img alt="umbra" src="assets/logo/umbra-wordmark-dark.svg" width="200">
 </h1>
 
-Ask your Excel portfolio tracker questions in plain language. Runs fully offline with a local model, and your data never leaves your machine.
+An AI-powered assistant for your Excel portfolio tracker. Ask questions in plain language and get answers and analysis from a local LLM (via [Ollama](https://ollama.com)): it runs fully offline, and your data never leaves your machine.
 
 > **Status: early work in progress.** Importer, tools, chat (Ollama) and `umbra init` work; packaging for release is next.
 
@@ -10,7 +10,7 @@ Ask your Excel portfolio tracker questions in plain language. Runs fully offline
 
 1. A `mapping.yaml` describes where each piece of data lives in your workbook: which sheet, which block, which columns.
 2. `umbra import` reads the workbook through that mapping into a local SQLite database (`~/.umbra/portfolio.db`). The import stops with a clear message, and leaves the previous data unchanged, if anything looks wrong: a spreadsheet error in a mapped cell, a formula with no saved value, a missing month, or a check cell that doesn't match.
-3. Five read-only tools (`get_total`, `compare_periods`, `get_positions`, `get_price`, `get_income`) compute every number. The local model only picks tools and explains their results.
+3. Five read-only tools (`get_total`, `compare_periods`, `get_positions`, `get_price`, `get_income`) compute every number. The local model picks the tools, then explains and analyses their results: allocation, concentration, currency exposure, trends.
 
 How well questions are understood depends on the local model you run. Small models work, but larger ones phrase answers better and handle vaguer questions; `umbra doctor` runs ten test questions so you can compare models.
 
@@ -40,8 +40,8 @@ uv run umbra chat
 
 `init` finds the monthly blocks, follows your total's formulas down to the cells that feed it (so sub-totals are never counted twice), drafts `~/.umbra/mapping.yaml`, test-imports it and compares the result with your total month by month. It never replaces an existing mapping unless you pass `--force`; it writes `mapping.draft.yaml` instead.
 
-- `--classify none` (default): account names come from headers and titles. No model needed.
-- `--classify llm`: the local model cleans up names and groups (e.g. the same bank titled differently in two years). It never decides which cells count, and labels that don't import are retried, then dropped.
+- `--classify llm` (default): the local model reads the draft and names the accounts and groups (e.g. the same bank titled differently in two years). It never decides which cells count, and labels that don't import are retried, then dropped. If Ollama isn't running, `init` falls back to `none`.
+- `--classify none`: account names come from headers and titles. No model needed.
 - `--total 'Summary!B'`: the column holding your total, if umbra picks the wrong one.
 
 Review the draft; `samples/sample_mapping.yaml` documents every option.

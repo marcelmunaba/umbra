@@ -402,8 +402,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("init", help="draft a mapping.yaml for your workbook")
     p.add_argument("workbook")
-    p.add_argument("--classify", choices=["none", "llm"], default="none",
-                   help="none: name accounts from headers (default); llm: let the local model name them")
+    p.add_argument("--classify", choices=["llm", "none"], default="llm",
+                   help="llm: the local model names accounts and groups (default; falls back to none if "
+                        "Ollama isn't running); none: names from headers, no model")
     p.add_argument("--total", help="the column holding your total, e.g. 'Summary!B' (default: found from formulas)")
     p.add_argument("--base", help="base currency, e.g. EUR (default: from the total's format)")
     p.add_argument("--out", help="where to write (default ~/.umbra/mapping.yaml, or mapping.draft.yaml next "
