@@ -4,13 +4,15 @@
 
 Ask your Excel portfolio tracker questions in plain language. Runs fully offline with a local model, and your data never leaves your machine.
 
-> **Status: early work in progress.** The importer and the five read-only tools are in place. The chat loop (Ollama) is next.
+> **Status: early work in progress.** Importer, tools, chat (Ollama) and `umbra init` work; packaging for release is next.
 
 ## How it works
 
 1. A `mapping.yaml` describes where each piece of data lives in your workbook: which sheet, which block, which columns.
 2. `umbra import` reads the workbook through that mapping into a local SQLite database (`~/.umbra/portfolio.db`). The import stops with a clear message, and leaves the previous data unchanged, if anything looks wrong: a spreadsheet error in a mapped cell, a formula with no saved value, a missing month, or a check cell that doesn't match.
-3. Five read-only tools (`get_total`, `compare_periods`, `get_positions`, `get_price`, `get_income`) compute every number. A local model will only pick tools and explain their results.
+3. Five read-only tools (`get_total`, `compare_periods`, `get_positions`, `get_price`, `get_income`) compute every number. The local model only picks tools and explains their results.
+
+How well questions are understood depends on the local model you run. Small models work, but larger ones phrase answers better and handle vaguer questions; `umbra doctor` runs ten test questions so you can compare models.
 
 umbra makes no network calls of its own: no telemetry, no cloud model, no automatic updates.
 
@@ -24,17 +26,43 @@ uv run umbra --db /tmp/umbra-sample.db tool get_total
 uv run umbra --db /tmp/umbra-sample.db tool compare_periods from_month=2025-01 currency=USD
 ```
 
-The sample is synthetic. `samples/sample_mapping.yaml` documents the mapping format.
+The samples are synthetic: a wide tracker with a hand-written mapping, one where a single total formula adds up the accounts, and a long one (one row per month and account).
 
 ## Your own tracker
 
-Write a mapping for your workbook (see the sample), save it as `~/.umbra/mapping.yaml`, and run:
+Let umbra draft the mapping, then import:
 
 ```bash
+uv run umbra init /path/to/tracker.xlsx
 uv run umbra import /path/to/tracker.xlsx
+uv run umbra chat
 ```
 
+`init` finds the monthly blocks, follows your total's formulas down to the cells that feed it (so sub-totals are never counted twice), drafts `~/.umbra/mapping.yaml`, test-imports it and compares the result with your total month by month. It never replaces an existing mapping unless you pass `--force`; it writes `mapping.draft.yaml` instead.
+
+- `--classify none` (default): account names come from headers and titles. No model needed.
+- `--classify llm`: the local model cleans up names and groups (e.g. the same bank titled differently in two years). It never decides which cells count, and labels that don't import are retried, then dropped.
+- `--total 'Summary!B'`: the column holding your total, if umbra picks the wrong one.
+
+Review the draft; `samples/sample_mapping.yaml` documents every option.
+
 Import a file that was last saved by Excel, so formulas have their calculated values. Your workbook, mapping and database stay out of git: `.gitignore` excludes spreadsheets outside `samples/`, `*.db` and `mapping.yaml`.
+
+### Exchange rates
+
+Rates are optional. Without them, umbra answers in each account's own currency and says so when a conversion isn't possible. To add rates, umbra looks in this order, and each step only fills months still missing:
+
+1. Rate tables you map in `mapping.yaml`.
+2. A sheet in the workbook named `Rates`, `FX` or `Exchange Rates` (if not already mapped).
+3. `rates.csv` next to your mapping.
+
+A rates table is either long (`month, from, to, rate`) or wide (a month column, then columns like `USD/EUR`, meaning 1 USD in EUR). To list the rates you're missing:
+
+```bash
+uv run umbra rates-template
+```
+
+This writes `~/.umbra/rates.csv` with the missing months; fill in the `rate` column and import again. Answers that convert currencies list the rates they used and where each came from.
 
 ## Development
 
