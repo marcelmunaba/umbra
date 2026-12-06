@@ -1,4 +1,6 @@
-# umbra
+<h1>
+  <img alt="umbra" src="assets/logo/umbra-wordmark-dark.svg" width="200">
+</h1>
 
 Ask your Excel portfolio tracker questions in plain language. Runs fully offline with a local model, and your data never leaves your machine.
 
