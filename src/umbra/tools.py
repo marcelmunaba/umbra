@@ -137,6 +137,22 @@ def _total(conn: sqlite3.Connection, month: str, currency: str, kind: str, name:
     return sum(convert(conn, r["value"], r["currency"], currency, month, used) for r in rows), len(rows)
 
 
+def _breakdown(conn: sqlite3.Connection, month: str, currency: str, kind: str, name: str | None,
+               by: str, total: float) -> list[dict]:
+    col = "group_name" if by == "group" else "account"
+    sql = f"SELECT {col} AS k, value, currency FROM snapshots WHERE month = ?"
+    args: list[Any] = [month]
+    if kind in ("account", "group"):
+        sql += " AND " + ("account" if kind == "account" else "group_name") + " = ?"
+        args.append(name)
+    parts: dict[str, float] = {}
+    for r in conn.execute(sql, args).fetchall():
+        k = r["k"] or "(no group)"
+        parts[k] = parts.get(k, 0.0) + convert(conn, r["value"], r["currency"], currency, month)
+    return [{by: k, "value": _r(v), "share_pct": round(100 * v / total, 1) if total else None}
+            for k, v in sorted(parts.items(), key=lambda x: -x[1])]
+
+
 def _gaps(conn: sqlite3.Connection, months: list[str], kind: str, name: str | None) -> dict | None:
     """Accounts whose value is missing (spreadsheet error at import) in these months and scope."""
     sql = f"SELECT DISTINCT g.month, g.account, g.cell FROM gaps g WHERE g.month IN ({','.join('?' * len(months))})"
@@ -179,8 +195,9 @@ def _safe(fn: Callable[..., dict]) -> Callable[..., dict]:
 
 @_safe
 def get_total(conn: sqlite3.Connection, month: str | None = None, currency: str | None = None,
-              scope: str | None = "all") -> dict:
-    """Total value for a month (default latest) in a currency (default base), for all / an account / a group."""
+              scope: str | None = "all", by: str | None = None) -> dict:
+    """Total value for a month (default latest) in a currency (default base), for all / an account / a group.
+    With by='group' or by='account', also the value and % share of each: the allocation."""
     m = _resolve_month(conn, month, _snapshot_months(conn), "snapshot")
     kind, name = _resolve_scope(conn, scope)
     ccy = _currency(conn, currency)
@@ -188,6 +205,10 @@ def get_total(conn: sqlite3.Connection, month: str | None = None, currency: str 
     total, n = _total(conn, m, ccy, kind, name, used)
     out = {"month": m, "currency": ccy, "scope": _scope_label(kind, name),
            "total": _r(total), "accounts_counted": n}
+    if by:
+        if by not in ("group", "account"):
+            raise ToolError("by must be 'group' or 'account'.")
+        out["breakdown"] = _breakdown(conn, m, ccy, kind, name, by, total)
     if used:
         out["rates_used"] = _rates_used(used)
     gaps = _gaps(conn, [m], kind, name)
@@ -341,7 +362,9 @@ _CCY = {"type": "string", "description": "ISO currency code. Omit for the base c
 TOOL_SCHEMAS = [
     {"type": "function", "function": {
         "name": "get_total", "description": get_total.__doc__,
-        "parameters": {"type": "object", "properties": {"month": _MONTH, "currency": _CCY, "scope": _SCOPE}}}},
+        "parameters": {"type": "object", "properties": {"month": _MONTH, "currency": _CCY, "scope": _SCOPE,
+            "by": {"type": "string", "enum": ["group", "account"],
+                   "description": "Split the total per group or per account, with % shares (allocation)."}}}}},
     {"type": "function", "function": {
         "name": "compare_periods", "description": compare_periods.__doc__,
         "parameters": {"type": "object", "required": ["from_month"], "properties": {

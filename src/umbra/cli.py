@@ -272,11 +272,16 @@ def cmd_init(a: argparse.Namespace) -> int:
     # Which number is the total? Ask when the workbook has more than one candidate.
     if d.total_options and not a.total and len(d.total_options) > 1 and ask:
         opts = d.total_options[:4]
-        print("\nWhich of these is the total you track? (umbra counts what feeds it)")
+        print("\nYour workbook has several totals. Which one is your overall total?\n"
+              "umbra will count exactly the accounts that add up to it. Pick one.")
         for i, o in enumerate(opts, 1):
             print(f"  {i}. {o}")
-        pick = input("Number [1]: ").strip() or "1"
-        if pick.isdigit() and 1 <= int(pick) <= len(opts) and pick != "1":
+        while True:
+            pick = input(f"Number 1-{len(opts)} [1]: ").strip() or "1"
+            if pick.isdigit() and 1 <= int(pick) <= len(opts):
+                break
+            print(f"  Please type one number from 1 to {len(opts)}.")
+        if pick != "1":
             o = opts[int(pick) - 1]
             d = dr.build(wb_path, base=a.base, total=f"{o.sheet}!{o.column}", scanned=scanned)
 

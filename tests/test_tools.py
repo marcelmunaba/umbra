@@ -168,3 +168,9 @@ def test_skipped_error_cells_flag_totals_incomplete(tmp_path, sample_path, sampl
     assert "incomplete" in get_total(c, month="2025-05", scope="group:Cash (local)")
     assert "incomplete" in compare_periods(c, from_month="2025-05", to_month="2025-12")
     assert "spreadsheet errors" in get_total(c, month="2025-05", scope="account:Ridge Cash")["error"]
+
+
+def test_total_breakdown_by_group_adds_up(conn):
+    res = get_total(conn, by="group")
+    assert abs(sum(g["value"] for g in res["breakdown"]) - res["total"]) < 0.05
+    assert abs(sum(g["share_pct"] for g in res["breakdown"]) - 100) < 0.5
