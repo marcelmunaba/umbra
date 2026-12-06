@@ -12,6 +12,8 @@ An AI-powered assistant for your Excel portfolio tracker. Ask questions in plain
 2. `umbra import` reads the workbook through that mapping into a local SQLite database (`~/.umbra/portfolio.db`). The import stops with a clear message, and leaves the previous data unchanged, if anything looks wrong: a spreadsheet error in a mapped cell, a formula with no saved value, a missing month, or a check cell that doesn't match.
 3. Five read-only tools (`get_total`, `compare_periods`, `get_positions`, `get_price`, `get_income`) compute every number. The local model picks the tools, then explains and analyses their results: allocation, concentration, currency exposure, trends.
 
+umbra currently works with [Ollama](https://ollama.com) only. Other local runtimes (LM Studio, llama.cpp's server, LocalAI and similar) aren't supported yet.
+
 How well questions are understood depends on the local model you run. Small models work, but larger ones phrase answers better and handle vaguer questions; `umbra doctor` runs ten test questions so you can compare models.
 
 umbra makes no network calls of its own: no telemetry, no cloud model, no automatic updates.
