@@ -15,6 +15,13 @@
 # Header text that looks like a column letter (e.g. "ID") goes in `header:` instead:
 #   some_label: {header: "ID", account: ...}
 # Columns you don't list ("+/-", "Total") are ignored.
+#
+# Other options:
+#   sum: true                     add up columns that map to the same account (e.g. stocks in one broker)
+#   {from_month: 2025-03}         on a column: only count it from that month (to_month: until)
+#   share: 0.5                    count a jointly held account at a fraction
+#   on_error: skip                treat spreadsheet errors as missing (useful for live price/rate tables)
+# Rows dated after the current month are ignored (prefilled future rows).
 
 base_currency: EUR
 

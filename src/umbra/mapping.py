@@ -26,6 +26,8 @@ from typing import Any
 
 import yaml
 
+from .months import parse_month
+
 TARGETS = ("snapshots", "positions", "prices", "fx_rates", "income")
 LAYOUTS = ("wide", "long", "list")
 
@@ -96,6 +98,8 @@ def _validate_source(i: int, src: Any) -> dict:
     defaults = s.setdefault("defaults", {})
     if not isinstance(defaults, dict):
         raise _err(where, "'defaults' must be a mapping")
+    if s.setdefault("on_error", "stop") not in ("stop", "skip"):
+        raise _err(where, "'on_error' must be 'stop' (default) or 'skip'")
     share = s.setdefault("share", 1.0)
     if not isinstance(share, (int, float)) or not 0 < share <= 1:
         raise _err(where, "'share' must be a number in (0, 1]")
@@ -114,6 +118,12 @@ def _validate_source(i: int, src: Any) -> dict:
             missing = [k for k in _WIDE_REQUIRED[target] if not attrs.get(k)]
             if missing:
                 raise _err(where, f"column {ref!r} is missing {', '.join(missing)}")
+            for bound in ("from_month", "to_month"):
+                if bound in attrs:
+                    m = parse_month(attrs[bound])
+                    if m is None:
+                        raise _err(where, f"column {ref!r}: '{bound}' must be a month like 2025-03")
+                    attrs[bound] = m
             merged[str(ref)] = attrs
         s["columns"] = merged
     else:

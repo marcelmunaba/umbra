@@ -138,9 +138,14 @@ def _resolve_column(ws, src: dict, header_row: int, ref: str) -> int:
 
 
 class _Reader:
-    def __init__(self, wb: Workbook, src: dict, problems: list[str]):
+    def __init__(self, wb: Workbook, src: dict, problems: list[str], *,
+                 warnings: list[str] | None = None, current_month: str | None = None):
         self.wb, self.src, self.problems = wb, src, problems
+        self.warnings = warnings if warnings is not None else []
+        self.current_month = current_month
         self.ws = wb.sheet(src["sheet"])
+        self.skipped_errors = 0
+        self.skipped_future = 0
 
     def coord(self, row: int, col: int) -> str:
         return f"{get_column_letter(col)}{row}"
@@ -167,7 +172,10 @@ class _Reader:
             return None
         s = str(v).strip()
         if s.upper() in EXCEL_ERRORS:
-            self.problems.append(f"{self.where(row, col)} is a spreadsheet error ({s})")
+            if self.src.get("on_error") == "skip":
+                self.skipped_errors += 1  # reported once per source, see _extract
+            else:
+                self.problems.append(f"{self.where(row, col)} is a spreadsheet error ({s})")
             return None
         if s.lower() in EMPTY_MARKERS:
             return None
@@ -193,6 +201,9 @@ class _Reader:
             month = parse_month(self.ws.cell(r, month_col).value)
             if month is None:
                 return
+            if self.current_month and month > self.current_month:
+                self.skipped_future += 1  # rows prefilled for months that haven't happened
+                continue
             yield r, month
 
 
@@ -210,9 +221,14 @@ def _extract_wide(r: _Reader, src: dict) -> list[dict]:
     out = []
     for row, month in r.data_rows(header_row, month_col):
         for col, attrs in cols:
-            val = r.number(row, col)
-            if val is None:
+            # Optional per-column month window, to mirror trackers whose totals
+            # only count a column from (or until) a given month.
+            if (attrs.get("from_month") and month < attrs["from_month"]) or \
+                    (attrs.get("to_month") and month > attrs["to_month"]):
                 continue
+            val = r.number(row, col)
+            if val is None or (target == "positions" and val == 0):
+                continue  # a zero position means "not held"
             rec = {"month": month, "source": src["name"], "cell": r.where(row, col)}
             if target == "snapshots":
                 share = float(attrs.get("share", src["share"]))
@@ -228,8 +244,28 @@ def _extract_wide(r: _Reader, src: dict) -> list[dict]:
                 rec.update(from_ccy=attrs["from"].upper(), to_ccy=attrs["to"].upper(), rate=val)
             out.append(rec)
     if not out:
-        r.problems.append(f"source '{src['name']}': no data rows found under header row {header_row}")
+        msg = f"source '{src['name']}': no data rows found under header row {header_row}"
+        (r.warnings if src.get("on_error") == "skip" else r.problems).append(msg)
+    if src.get("sum") and target in ("snapshots", "positions"):
+        out = _sum_same_key(out, _KEYS[target])
     return out
+
+
+def _sum_same_key(rows: list[dict], key: tuple[str, ...]) -> list[dict]:
+    """Add up columns that map to the same account (and asset) in one source."""
+    merged: dict[tuple, dict] = {}
+    for rec in rows:
+        k = tuple(rec[c] for c in key)
+        if k not in merged:
+            merged[k] = dict(rec)
+            continue
+        m = merged[k]
+        if m["currency"] != rec["currency"]:
+            raise ImportFailed([f"{rec['cell']}: cannot add {rec['currency']} to {m['currency']} "
+                                f"for {', '.join(map(str, k))}"])
+        m["value"] = (m["value"] or 0) + (rec["value"] or 0)
+        m["cell"] += "+" + rec["cell"].split("!")[-1]
+    return list(merged.values())
 
 
 def _field_getter(r: _Reader, src: dict, header_row: int):
@@ -276,7 +312,8 @@ def _extract_long(r: _Reader, src: dict) -> list[dict]:
             rec.update(from_ccy=str(get("from", row)).upper(), to_ccy=str(get("to", row)).upper(), rate=rate)
         out.append(rec)
     if not out:
-        r.problems.append(f"source '{src['name']}': no data rows found under header row {header_row}")
+        msg = f"source '{src['name']}': no data rows found under header row {header_row}"
+        (r.warnings if src.get("on_error") == "skip" else r.problems).append(msg)
     return out
 
 
@@ -391,17 +428,26 @@ def _run_checks(conn: sqlite3.Connection, wb: Workbook, mapping: dict) -> tuple[
 # --------------------------------------------------------------------------- entry point
 
 
-def import_workbook(workbook: str | Path, mapping: dict, conn: sqlite3.Connection) -> ImportResult:
+def import_workbook(workbook: str | Path, mapping: dict, conn: sqlite3.Connection, *,
+                    today: dt.date | None = None) -> ImportResult:
     wb = Workbook(workbook)
     problems: list[str] = []
     warnings: list[str] = []
     rows: dict[str, list[dict]] = {t: [] for t in dbmod.TABLES}
+    current = parse_month(today or dt.date.today())
     for src in mapping["sources"]:
         try:
-            reader = _Reader(wb, src, problems)
+            reader = _Reader(wb, src, problems, warnings=warnings, current_month=current)
             rows[src["target"]].extend(_EXTRACT[src["layout"]](reader, src))
         except ImportFailed as e:
             problems.extend(e.problems)
+            continue
+        if reader.skipped_errors:
+            warnings.append(f"source '{src['name']}': skipped {reader.skipped_errors} cells with "
+                            "spreadsheet errors (on_error: skip)")
+        if reader.skipped_future:
+            warnings.append(f"source '{src['name']}': ignored {reader.skipped_future} rows dated "
+                            f"after {current}")
     if not problems:
         _validate(rows, problems, warnings)
     if problems:

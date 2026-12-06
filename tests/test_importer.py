@@ -135,3 +135,48 @@ def test_csv_long_layout(tmp_path):
     c, res = _import(tmp_path, p, m)
     assert res.months == ("2025-01", "2025-03")
     assert c.execute("SELECT value FROM snapshots WHERE month='2025-03'").fetchone()[0] == 125.5
+
+
+def test_sum_columns_into_one_account_and_month_window(tmp_path, sample_path, sample_mapping):
+    m = copy.deepcopy(sample_mapping)
+    m["checks"] = []
+    src = next(s for s in m["sources"] if s["name"] == "Harbor 2025")
+    src["sum"] = True
+    src["columns"] = {
+        "B": {"account": "Harbor", "group": "Cash (local)", "currency": "USD"},
+        "D": {"account": "Harbor", "group": "Cash (local)", "currency": "USD"},
+        "F": {"account": "Harbor", "group": "Cash (local)", "currency": "USD", "from_month": "2025-07"},
+    }
+    m = mapping.validate(m)
+    c, _ = _import(tmp_path, sample_path, m)
+    get = lambda month: c.execute(
+        "SELECT value, cell FROM snapshots WHERE account='Harbor' AND month=?", (month,)).fetchone()
+    from umbra.samples import ACCOUNTS
+    hs, hf, hb = (ACCOUNTS[n][3] for n in ("Harbor Savings", "Harbor Flex", "Harbor Bonds"))
+    assert get("2025-06")[0] == pytest.approx(hs("2025-06") + hf("2025-06"))
+    assert get("2025-07")[0] == pytest.approx(hs("2025-07") + hf("2025-07") + hb("2025-07"))
+    assert get("2025-07")[1] == "'Local'!B27+D27+F27"
+
+
+def test_bad_month_window_rejected(sample_mapping):
+    m = copy.deepcopy(sample_mapping)
+    m["sources"][0]["columns"]["B"]["from_month"] = "soon"
+    with pytest.raises(mapping.MappingError, match="'from_month' must be a month"):
+        mapping.validate(m)
+
+
+def test_on_error_skip_and_future_rows(tmp_path, sample_path, sample_mapping):
+    import datetime as dt
+    wb = openpyxl.load_workbook(sample_path)
+    wb["FX"]["B10"] = "#N/A"
+    wb.save(sample_path)
+    m = copy.deepcopy(sample_mapping)
+    m["checks"] = []
+    fx = next(s for s in m["sources"] if s["target"] == "fx_rates")
+    fx["on_error"] = "skip"
+    c = db.connect(tmp_path / "t.db")
+    res = import_workbook(sample_path, m, c, today=dt.date(2025, 6, 15))
+    assert c.execute("SELECT max(month) FROM snapshots").fetchone()[0] == "2025-06"
+    assert c.execute("SELECT count(*) FROM fx_rates").fetchone()[0] == 14 - 1
+    assert any("skipped 1 cells with spreadsheet errors" in w for w in res.warnings)
+    assert any("ignored 6 rows dated after 2025-06" in w for w in res.warnings)
