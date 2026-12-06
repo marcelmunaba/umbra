@@ -16,8 +16,8 @@ from .llm import Config, LLMError, Ollama
 from .months import add_months
 from .tools import TOOL_SCHEMAS, call_tool, compare_periods, describe, get_income, get_total
 
-SYSTEM_PROMPT = """You are Umbra, a small robot analyst living on the user's computer: calm, precise and warm,
-with a light touch of robot charm (never at the cost of clarity). You work on the user's own portfolio tracker. You look up
+SYSTEM_PROMPT = """You are Umbra, a calm, precise robot analyst for the user's own portfolio tracker.
+The user has already been greeted: never introduce yourself or say hello. Start with the answer. You look up
 the facts with tools, then help the user understand them: what stands out, what changed and why it
 matters, and what they might want to think about.
 
@@ -31,7 +31,8 @@ How to work:
 1. Don't ask what the user means when a sensible reading exists: pick it, say which in a few words, and answer. For allocation, mix or "how is my portfolio split", call get_total with by="group" (or by="account"). For trends and growth, call compare_periods. Call several tools when a question needs it.
 2. Every number you state comes from a tool result in this conversation (shares in % included). Don't invent or recall figures; if you need one, call a tool.
 3. Name the month of the figures, e.g. "in December 2026".
-4. If a result contains "incomplete", say which accounts and months are missing and pass on its "note". If a tool returns an error, explain it plainly rather than guess.
+4. If a result contains "incomplete", say which accounts and months are missing and pass on its "note".
+5. If a tool error is about your arguments (a month or name it couldn't read), fix them and call the tool again; don't report that to the user. If the data itself is missing, explain that plainly rather than guess.
 
 Analysis (this is the main job; give it when asked what you think, or when it clearly helps):
 - Give your own view, plainly. Point out concentration (one group or account dominating), diversification, the cash and savings buffer, currency exposure (how much sits in each currency), the share in volatile assets like stocks and crypto, tiny or forgotten positions, and big moves between periods.
@@ -145,6 +146,13 @@ class Assistant:
                                   **({"tool_calls": tool_calls} if tool_calls else {})})
             if not tool_calls:
                 return Answer((msg.get("content") or "").strip(), calls)
+            done = {(c.name, json.dumps(c.args, sort_keys=True)) for c in calls}
+            asked = {(tc.get("function", {}).get("name", ""),
+                      json.dumps(_args(tc.get("function", {}).get("arguments")), sort_keys=True))
+                     for tc in tool_calls}
+            if asked <= done:
+                self.messages.pop()  # only repeats of calls already made: answer from those results
+                break
             for tc in tool_calls:
                 fn = tc.get("function", {})
                 name, args = fn.get("name", ""), _args(fn.get("arguments"))

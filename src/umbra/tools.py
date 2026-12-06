@@ -13,7 +13,7 @@ import sqlite3
 from typing import Any, Callable
 
 from .db import get_meta
-from .months import months_between, parse_month
+from .months import add_months, months_between, parse_month
 
 NOT_TRACKED = "not tracked in this workbook"
 
@@ -40,11 +40,25 @@ def _snapshot_months(conn: sqlite3.Connection) -> list[str]:
 def _resolve_month(conn: sqlite3.Connection, month: str | None, available: list[str], what: str) -> str:
     if not available:
         raise ToolError(f"No {what} data has been imported.")
-    if month in (None, "", "latest"):
-        return available[-1]
-    m = parse_month(month)
+    latest = available[-1]
+    key = str(month).strip().lower() if month is not None else ""
+    if key in ("", "latest", "now", "current", "this month"):
+        return latest
+    if key in ("year_start", "ytd", "start of year", "this year", "year to date"):
+        # Year to date runs from the end of last year, when that month exists.
+        prev_dec = f"{int(latest[:4]) - 1}-12"
+        return prev_dec if prev_dec in available else next(m for m in available if m >= f"{latest[:4]}-01")
+    if key in ("previous", "last month", "previous month"):
+        return available[-2] if len(available) > 1 else latest
+    if key.lstrip("-").isdigit() and len(key.lstrip("-")) <= 3:
+        m = add_months(latest, -abs(int(key)))   # "-6" or "6": that many months before the latest
+    elif key.isdigit() and len(key) == 6:
+        m = f"{key[:4]}-{key[4:]}"                # 202601
+    else:
+        m = parse_month(month)
     if m is None:
-        raise ToolError(f"Could not read {month!r} as a month. Use YYYY-MM.")
+        raise ToolError(f"Could not read {month!r} as a month. Use YYYY-MM, e.g. {latest}; the data covers "
+                        f"{available[0]} to {latest}. 'year_start' or '-6' (6 months back) also work.")
     if m not in available:
         raise ToolError(f"No {what} data for {m}. Available: {available[0]} to {available[-1]}.")
     return m
@@ -365,7 +379,8 @@ TOOLS: dict[str, Callable[..., dict]] = {
     "get_income": get_income,
 }
 
-_MONTH = {"type": "string", "description": "Month as YYYY-MM. Omit for the latest month."}
+_MONTH = {"type": "string", "description": "Month as YYYY-MM. Omit for the latest month. Also accepts "
+          "'year_start' (for year to date) or '-N' (N months before the latest)."}
 _SCOPE = {"type": "string", "description": "'all' (default), 'account:<name>' or 'group:<name>'."}
 _CCY = {"type": "string", "description": "ISO currency code. Omit for the base currency."}
 
@@ -379,7 +394,8 @@ TOOL_SCHEMAS = [
     {"type": "function", "function": {
         "name": "compare_periods", "description": compare_periods.__doc__,
         "parameters": {"type": "object", "required": ["from_month"], "properties": {
-            "from_month": {"type": "string", "description": "Start month, YYYY-MM."},
+            "from_month": {"type": "string", "description": "Start month, YYYY-MM, or 'year_start' "
+                           "for year to date, or '-N' for N months before the latest."},
             "to_month": _MONTH, "scope": _SCOPE, "currency": _CCY}}}},
     {"type": "function", "function": {
         "name": "get_positions", "description": get_positions.__doc__,

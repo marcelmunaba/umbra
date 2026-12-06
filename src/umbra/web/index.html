@@ -15,9 +15,12 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
   button, select { font: inherit; color: inherit; cursor: pointer; }
-  select.btn { color: var(--text); max-width: 190px; text-overflow: ellipsis; }
+  select.btn { color: var(--text); max-width: 160px; min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; }
   select.btn option { background: var(--panel2); color: var(--text); }
   .chat-head .btn { white-space: nowrap; }
+  .chat-head button.btn, .chat-head .avatar { flex: none; }
+  .chat-head .title { min-width: 0; }
+  .chat { min-width: 0; overflow: hidden; }
   header { display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: .02em; }
   .meta { color: var(--muted); font-size: 12.5px; }
