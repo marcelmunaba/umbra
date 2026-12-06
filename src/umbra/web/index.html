@@ -14,7 +14,10 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
-  button { font: inherit; color: inherit; cursor: pointer; }
+  button, select { font: inherit; color: inherit; cursor: pointer; }
+  select.btn { color: var(--text); max-width: 190px; text-overflow: ellipsis; }
+  select.btn option { background: var(--panel2); color: var(--text); }
+  .chat-head .btn { white-space: nowrap; }
   header { display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: .02em; }
   .meta { color: var(--muted); font-size: 12.5px; }
@@ -62,13 +65,11 @@
   .bot-row .msg { max-width: none; }
   .avatar { flex: none; width: 30px; height: 30px; }
   .avatar.big { width: 34px; height: 34px; }
-  .avatar .eye { fill: #e8eeff; transform-box: fill-box; transform-origin: center; animation: blinkeye 5s infinite; }
-  .avatar .halo { opacity: .55; }
-  .avatar.thinking .eye { animation: scan 0.9s ease-in-out infinite alternate; fill: #a9bcff; }
-  .avatar.thinking .halo { animation: glow 1.2s ease-in-out infinite alternate; }
+  /* The robot is drawn through <use>, so only plain selectors and inherited variables reach its eyes. */
+  .eye { fill: var(--eye, #cfdaff); transform-box: fill-box; transform-origin: center; animation: var(--eye-anim, blinkeye 5s infinite); }
+  .avatar.thinking { --eye: #8fa8ff; --eye-anim: scan .9s ease-in-out infinite alternate; }
   @keyframes blinkeye { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
   @keyframes scan { from { transform: translateX(-1.6px); } to { transform: translateX(1.6px); } }
-  @keyframes glow { from { opacity: .3; } to { opacity: .9; } }
   .log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
   .msg { max-width: 92%; padding: 9px 12px; border-radius: 12px; }
   .msg.user { align-self: flex-end; background: #1d2440; border: 1px solid #2c3870; }
@@ -95,21 +96,20 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <linearGradient id="rb-visor" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8EEFF"/><stop offset="1" stop-color="#7F9BFF"/></linearGradient>
-    <radialGradient id="rb-halo"><stop offset="0.55" stop-color="#8fa8ff" stop-opacity="0"/><stop offset="0.8" stop-color="#8fa8ff" stop-opacity=".6"/><stop offset="1" stop-color="#8fa8ff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rb-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8EEFF"/><stop offset="1" stop-color="#7F9BFF"/></linearGradient>
+    <linearGradient id="rb-body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#20263a"/><stop offset="1" stop-color="#0b0d14"/></linearGradient>
+    <filter id="rb-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>
   <symbol id="robot" viewBox="0 0 40 40">
-    <circle class="halo" cx="20" cy="21" r="19" fill="url(#rb-halo)"/>
-    <!-- antenna with a small eclipse -->
-    <line x1="20" y1="9" x2="20" y2="5.5" stroke="#5a6176" stroke-width="1.4"/>
-    <circle cx="20" cy="4" r="2.6" fill="url(#rb-visor)"/><circle cx="20.6" cy="3.6" r="2.3" fill="#07080b"/>
-    <!-- head -->
-    <rect x="7" y="9" width="26" height="22" rx="8" fill="#151821" stroke="#2c3348"/>
-    <rect x="4.5" y="17" width="2.5" height="7" rx="1.2" fill="#2c3348"/><rect x="33" y="17" width="2.5" height="7" rx="1.2" fill="#2c3348"/>
-    <!-- visor -->
-    <rect x="10.5" y="14" width="19" height="10" rx="5" fill="#07080b" stroke="url(#rb-visor)" stroke-width="1"/>
-    <circle class="eye" cx="16" cy="19" r="2"/><circle class="eye" cx="24" cy="19" r="2"/>
-    <rect x="16" y="26.5" width="8" height="1.6" rx=".8" fill="#2c3348"/>
+    <line x1="20" y1="10.5" x2="20" y2="6.6" stroke="#4a5370" stroke-width="1"/>
+    <circle cx="20" cy="5" r="2" fill="url(#rb-rim)"/><circle cx="20.5" cy="4.7" r="1.75" fill="#0b0d14"/>
+    <rect x="6.5" y="10.5" width="27" height="21" rx="10.5" fill="url(#rb-body)" stroke="url(#rb-rim)" stroke-width=".7" stroke-opacity=".75"/>
+    <path d="M12 13.2 Q20 11.6 28 13.2" stroke="#fff" stroke-opacity=".12" stroke-width="1" fill="none" stroke-linecap="round"/>
+    <rect x="10.5" y="17" width="19" height="8" rx="4" fill="#04050a"/>
+    <g filter="url(#rb-glow)">
+      <rect class="eye" x="14.2" y="19.8" width="4" height="2.4" rx="1.2"/>
+      <rect class="eye" x="21.8" y="19.8" width="4" height="2.4" rx="1.2"/>
+    </g>
   </symbol>
 </svg>
 <header>
