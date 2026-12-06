@@ -93,6 +93,15 @@
   .note { font-size: 11.5px; color: var(--muted); padding: 0 14px 10px; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); max-width: 640px; }
   dialog pre { white-space: pre-wrap; font-size: 12.5px; max-height: 50vh; overflow: auto; }
+  dialog p { color: var(--muted); margin: 0 0 12px; }
+  dialog form, .dlg-actions { border: 0; padding: 12px 0 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .dlg-actions:empty { display: none; }
+  .dlg-actions select { color: var(--text); max-width: 100%; }
+  .btn.primary { background: var(--accent); color: #0a0c14; border-color: var(--accent); font-weight: 600; }
+  .choice { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 10px 12px; }
+  .choice b { display: block; } .choice span { color: var(--muted); font-size: 12.5px; }
+  .working::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } .chat { height: 600px; } .two, .kpis { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -122,7 +131,9 @@
   </div>
   <div class="meta" id="meta"></div>
   <div class="spacer"></div>
+  <button class="btn" id="upload" title="Upload a workbook (.xlsx)">Upload</button>
   <button class="btn" id="reimport" title="Read the workbook again">Re-import</button>
+  <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
 </header>
 <main>
   <section class="dash" id="dash"><div class="empty">Loading…</div></section>
@@ -143,7 +154,7 @@
     <div class="note">Runs on your computer with a local model. General analysis, not financial advice.</div>
   </section>
 </main>
-<dialog id="dlg"><h3 id="dlg-title"></h3><pre id="dlg-body"></pre><form method="dialog"><button class="btn">Close</button></form></dialog>
+<dialog id="dlg"><h3 id="dlg-title"></h3><pre id="dlg-body"></pre><div class="dlg-actions" id="dlg-actions"></div><form method="dialog" id="dlg-close"><button class="btn">Close</button></form></dialog>
 
 <script>
 const H = { "Content-Type": "application/json", "X-Umbra": "1" };
@@ -166,7 +177,7 @@ async function load() {
 function render() {
   const dash = $("dash");
   if (D.empty) {
-    dash.innerHTML = `<div class="card empty">No data yet. Run <code>umbra init &lt;workbook&gt;</code> and <code>umbra import &lt;workbook&gt;</code>, then reload.<br>${esc(D.error || "")}</div>`;
+    dash.innerHTML = `<div class="card empty">No data yet. Click <b>Upload</b> and pick your tracker workbook, or run <code>umbra init &lt;workbook&gt;</code> and <code>umbra import &lt;workbook&gt;</code>, then reload.<br>${esc(D.error || "")}</div>`;
     $("reimport").disabled = true;
     return;
   }
@@ -225,7 +236,8 @@ function line(el, pts) {
   flush();
   const ticks = [0, 0.5, 1].map((f) => lo + (hi - lo) * f);
   const step = Math.ceil(pts.length / 8);
-  const labels = pts.map((p, i) => i % step === 0 || i === pts.length - 1 ? `<text x="${x(i)}" y="${Hh - 6}" text-anchor="middle">${monthName(p.month)}</text>` : "").join("");
+  const last = pts.length - 1;
+  const labels = pts.map((p, i) => (i % step === 0 && last - i >= step * 0.6) || i === last ? `<text x="${x(i)}" y="${Hh - 6}" text-anchor="${i === last && last ? "end" : i === 0 ? "start" : "middle"}">${monthName(p.month)}</text>` : "").join("");
   el.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">
     <defs><linearGradient id="fillg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fa8ff" stop-opacity=".28"/><stop offset="1" stop-color="#8fa8ff" stop-opacity="0"/></linearGradient></defs>
     <g fill="#8b92a6" font-size="11">${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="#232734"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${money(t)}</text>`).join("")}${labels}</g>
@@ -349,11 +361,59 @@ $("reimport").onclick = async () => {
   const b = $("reimport"); b.disabled = true; b.textContent = "Importing…";
   const res = await (await fetch("/api/import", { method: "POST", headers: H, body: "{}" })).json();
   b.textContent = "Re-import"; b.disabled = false;
-  $("dlg-title").textContent = res.ok ? "Imported" : "Import stopped";
-  $("dlg-body").textContent = res.lines.join("\n");
-  $("dlg").showModal();
+  dialog(res.ok ? "Imported" : "Import stopped", res.lines.join("\n"));
   if (res.ok) load();
 };
+function dialog(title, body, { actions = "", working = false, closable = true } = {}) {
+  $("dlg-title").textContent = title;
+  $("dlg-body").textContent = body;
+  $("dlg-body").style.display = "";
+  $("dlg-body").className = working ? "working" : "";
+  $("dlg-actions").innerHTML = actions;
+  $("dlg-close").style.display = closable ? "" : "none";
+  if (!$("dlg").open) $("dlg").showModal();
+}
+$("dlg").oncancel = (e) => { if ($("dlg-close").style.display === "none") e.preventDefault(); };
+
+$("upload").onclick = () => { $("file").value = ""; $("file").click(); };
+$("file").onchange = async () => {
+  const f = $("file").files[0];
+  if (!f) return;
+  const st = await (await fetch("/api/status")).json();
+  if (!st.has_mapping) return upload(f, "new");
+  dialog("Upload " + f.name, "", { actions: `
+    <button class="btn choice" data-mode="import"><b>Same tracker, newer version</b><span>Read it with your current mapping.</span></button>
+    <button class="btn choice" data-mode="new"><b>A different tracker</b><span>Umbra drafts a new mapping. The current one is kept as a backup.</span></button>` });
+  $("dlg-body").style.display = "none";
+  $("dlg-actions").querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => upload(f, b.dataset.mode));
+};
+async function upload(f, mode) {
+  dialog("Upload " + f.name, mode === "import" ? "Importing with your mapping…" : "Reading the workbook and drafting a mapping. With a local model this can take a minute…", { working: true, closable: false });
+  let res;
+  try {
+    const r = await fetch("/api/upload", { method: "POST", headers: { "X-Umbra": "1", "X-Filename": encodeURIComponent(f.name), "X-Mode": mode, "Content-Type": "application/octet-stream" }, body: f });
+    res = await r.json();
+  } catch (e) { res = { ok: false, lines: ["Upload failed: " + e] }; }
+  showResult(f, res);
+}
+function showResult(f, res) {
+  let actions = "";
+  if (res.totals && res.totals.length > 1) {
+    actions = `<label class="muted" for="total-pick">Total cell:</label><select class="btn" id="total-pick">${res.totals.map((t) => `<option value="${esc(t.id)}" ${t.id === res.total ? "selected" : ""}>${esc(t.label)}</option>`).join("")}</select><button class="btn" id="total-go">Use this total</button>`;
+  } else if (res.can_draft) {
+    actions = `<button class="btn" id="redraft">Draft a new mapping instead</button>`;
+  }
+  dialog(res.ok ? "Imported " + f.name : "Not imported", res.lines.join("\n"), { actions });
+  if ($("total-go")) $("total-go").onclick = async () => {
+    const total = $("total-pick").value;
+    dialog("Upload " + f.name, "Drafting again from " + total + "…", { working: true, closable: false });
+    const r = await (await fetch("/api/draft", { method: "POST", headers: H, body: JSON.stringify({ total }) })).json();
+    showResult(f, r);
+  };
+  if ($("redraft")) $("redraft").onclick = () => upload(f, "new");
+  if (res.ok) { load(); fetch("/api/reset", { method: "POST", headers: H, body: "{}" }).then(() => { $("log").innerHTML = ""; $("starters").style.display = ""; greet(); }); }
+}
+
 async function models() {
   const r = await (await fetch("/api/models")).json();
   const sel = $("model");

@@ -121,6 +121,7 @@ class App:
             self.cfg.model = model
         self.lock = threading.Lock()
         self.bot = None
+        self.last_upload: Path | None = None
 
     def conn(self):
         return dbmod.connect(self.db_path, read_only=True)
@@ -155,6 +156,82 @@ class App:
                 + [f"check ok: {x}" for x in res.checks] + [f"note: {w}" for w in res.warnings]}
 
 
+    # ---------------------------------------------------------------- uploads
+
+    def save_upload(self, name: str, data: bytes) -> Path:
+        name = Path(name).name
+        if Path(name).suffix.lower() not in (".xlsx", ".xlsm"):
+            raise ValueError("Upload an Excel workbook (.xlsx or .xlsm).")
+        safe = "".join(ch if ch.isalnum() or ch in " ._-()" else "_" for ch in name).strip() or "tracker.xlsx"
+        folder = dbmod.data_dir() / "workbooks"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / safe
+        path.write_bytes(data)
+        self.last_upload = path
+        return path
+
+    def mapping_path(self) -> Path:
+        return self.mapping or dbmod.data_dir() / "mapping.yaml"
+
+    def import_with_mapping(self, path: Path) -> dict:
+        from . import mapping as mappingmod
+        from .importer import ImportFailed, import_workbook
+
+        try:
+            res = import_workbook(path, mappingmod.load(self.mapping_path()), dbmod.connect(self.db_path))
+        except ImportFailed as e:
+            return {"ok": False, "lines": [str(e), "Nothing was imported; the previous data is unchanged."]}
+        except (mappingmod.MappingError, OSError) as e:
+            return {"ok": False, "lines": [str(e)]}
+        self.bot = None
+        return {"ok": True, "lines": [f"Imported {res.months[0]} to {res.months[1]}."]
+                + [f"check ok: {x}" for x in res.checks] + [f"note: {w}" for w in res.warnings[:12]]}
+
+    def draft_and_import(self, path: Path, total: str | None = None) -> dict:
+        """Like `umbra init` then `umbra import`. An existing mapping is kept as a backup."""
+        import datetime as dt
+
+        from . import draft as dr
+        from .llm import LLMError, Ollama
+
+        try:
+            d = dr.build(path, total=total)
+        except (ValueError, OSError) as e:
+            return {"ok": False, "lines": [str(e)]}
+        try:
+            client = Ollama(self.cfg)
+            trial = dr.relabel_and_try(d, client, client.resolve_model())
+        except LLMError:
+            trial = dr.try_import(d)
+        lines = [f"Drafted a mapping ({len({s.account for s in d.slots})} accounts, labels: {d.classify})."]
+        lines += [f"note: {n}" for n in d.notes if not n.startswith("Other totals")]  # the page offers a picker
+        if not trial.ok:
+            return {"ok": False, "lines": lines + ["The draft does not import:"] + trial.problems[:8],
+                    "totals": [_opt(o) for o in d.total_options[:4]], "total": _cur(d)}
+        if trial.months_checked:
+            lines.append(f"Matches the workbook's total in {trial.months_checked - len(trial.mismatches)} of "
+                         f"{trial.months_checked} months.")
+        mp = self.mapping_path()
+        if mp.exists():
+            backup = mp.with_name(f"mapping.backup-{dt.datetime.now():%Y%m%d-%H%M%S}.yaml")
+            mp.rename(backup)
+            lines.append(f"Your previous mapping was kept as {backup.name}.")
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        mp.write_text(dr.to_yaml(d), encoding="utf-8")
+        lines.append(f"Wrote {mp}.")
+        res = self.import_with_mapping(path)
+        return {**res, "lines": lines + res["lines"], "totals": [_opt(o) for o in d.total_options[:4]],
+                "total": _cur(d)}
+
+
+def _opt(o) -> dict:
+    return {"id": f"{o.sheet}!{o.column}", "label": str(o)}
+
+
+def _cur(d) -> str | None:
+    return f"{d.total[0]}!{d.total[1]}" if d.total else None
+
+
 def _handler(app: App, port: int):
     allowed_hosts = {f"localhost:{port}", f"127.0.0.1:{port}"}
 
@@ -180,6 +257,31 @@ def _handler(app: App, port: int):
                 return False
             return True
 
+        def _upload(self) -> None:
+            from urllib.parse import unquote
+
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= 100 * 1024 * 1024:
+                self._json({"ok": False, "lines": ["The file is empty or larger than 100 MB."]})
+                return
+            data = self.rfile.read(n)
+            mode = self.headers.get("X-Mode", "auto")
+            with app.lock:
+                try:
+                    path = app.save_upload(unquote(self.headers.get("X-Filename", "tracker.xlsx")), data)
+                except ValueError as e:
+                    self._json({"ok": False, "lines": [str(e)]})
+                    return
+                try:
+                    if mode == "import" or (mode == "auto" and app.mapping_path().exists()):
+                        res = app.import_with_mapping(path)
+                        res["can_draft"] = not res["ok"]
+                    else:
+                        res = app.draft_and_import(path)
+                except Exception as e:  # a broken or unusual file must not kill the request
+                    res = {"ok": False, "lines": [f"Could not read {path.name}: {e}"]}
+            self._json(res)
+
         def _body(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
             try:
@@ -193,6 +295,8 @@ def _handler(app: App, port: int):
             if self.path in ("/", "/index.html"):
                 page = resources.files("umbra").joinpath("web/index.html").read_bytes()
                 self._send(200, page, "text/html; charset=utf-8")
+            elif self.path == "/api/status":
+                self._json({"has_mapping": app.mapping_path().exists()})
             elif self.path == "/api/dashboard":
                 try:
                     with app.conn() as c:
@@ -212,6 +316,9 @@ def _handler(app: App, port: int):
         def do_POST(self):
             if not self._guard(post=True):
                 return
+            if self.path == "/api/upload":
+                self._upload()
+                return
             body = self._body()
             if self.path == "/api/chat":
                 self._chat(str(body.get("question", "")).strip())
@@ -223,6 +330,15 @@ def _handler(app: App, port: int):
             elif self.path == "/api/import":
                 with app.lock:
                     self._json(app.reimport())
+            elif self.path == "/api/draft":
+                with app.lock:
+                    if not app.last_upload:
+                        self._json({"ok": False, "lines": ["Upload a workbook first."]})
+                    else:
+                        try:
+                            self._json(app.draft_and_import(app.last_upload, total=body.get("total") or None))
+                        except Exception as e:
+                            self._json({"ok": False, "lines": [f"Could not draft: {e}"]})
             elif self.path == "/api/model":
                 with app.lock:
                     app.cfg.model = str(body.get("model") or "") or None

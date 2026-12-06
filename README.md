@@ -4,6 +4,10 @@
 
 An AI-powered assistant for your Excel portfolio tracker. Ask questions in plain language and get answers and analysis from a local LLM (via [Ollama](https://ollama.com)): it runs fully offline, and your data never leaves your machine.
 
+![The umbra dashboard with the chat beside it, showing the synthetic sample portfolio](docs/dashboard.png)
+
+<sub>Screenshot with the synthetic sample workbook; no real portfolio.</sub>
+
 > **Status: early work in progress.** Importer, tools, chat (Ollama) and `umbra init` work; packaging for release is next.
 
 ## How it works
@@ -56,7 +60,13 @@ Import a file that was last saved by Excel, so formulas have their calculated va
 uv run umbra serve
 ```
 
-This opens `http://localhost:8765` with your total, the change since last month and this year, net worth over time, allocation by group, currency exposure, an accounts table, and the chat beside it. Click a bar or an account to ask about it. **Re-import** reads the workbook again. The page is served only to this computer and loads nothing from the internet; everything it can do, the CLI can do too.
+This opens `http://localhost:8765` with your total, the change since last month and this year, net worth over time, allocation by group, currency exposure, an accounts table, and the chat beside it. Click a bar or an account to ask about it. **Re-import** reads the workbook again.
+
+**Upload** takes a workbook (.xlsx) from your computer and stores a copy in `~/.umbra/workbooks/`. If you already have a mapping, it asks whether this is a newer version of the same tracker (read with your mapping) or a different tracker. For a new tracker it does what `umbra init` does: drafts a mapping, checks it against the workbook's own total, and imports it. Your previous mapping is kept as `mapping.backup-<date>.yaml`. If the workbook has more than one total, you can pick which one to trace.
+
+![Uploading a workbook: same tracker or a different one](docs/upload.png)
+
+The page is served only to this computer and loads nothing from the internet; everything it can do, the CLI can do too.
 
 ### Exchange rates
 
