@@ -6,7 +6,7 @@ An AI-powered assistant for your Excel portfolio tracker. Ask questions in plain
 
 ![The umbra dashboard with the chat beside it, showing the synthetic sample portfolio](docs/dashboard.png)
 
-<sub>Screenshot with the synthetic sample workbook; no real portfolio.</sub>
+<sub>Screenshot with the synthetic sample workbook.</sub>
 
 > **Status: early work in progress.** Importer, tools, chat (Ollama) and `umbra init` work; packaging for release is next.
 
@@ -16,7 +16,7 @@ An AI-powered assistant for your Excel portfolio tracker. Ask questions in plain
 2. `umbra import` reads the workbook through that mapping into a local SQLite database (`~/.umbra/portfolio.db`). The import stops with a clear message, and leaves the previous data unchanged, if anything looks wrong: a spreadsheet error in a mapped cell, a formula with no saved value, a missing month, or a check cell that doesn't match.
 3. Five read-only tools (`get_total`, `compare_periods`, `get_positions`, `get_price`, `get_income`) compute every number. The local model picks the tools, then explains and analyses their results: allocation, concentration, currency exposure, trends.
 
-umbra currently works with [Ollama](https://ollama.com) only. Other local runtimes (LM Studio, llama.cpp's server, LocalAI and similar) aren't supported yet.
+umbra currently works with [Ollama](https://ollama.com) only. Support for other local runtimes (LM Studio, llama.cpp's server, LocalAI and similar) is planned.
 
 How well questions are understood depends on the local model you run. Small models work, but larger ones phrase answers better and handle vaguer questions; `umbra doctor` runs ten test questions so you can compare models.
 
@@ -60,7 +60,7 @@ Import a file that was last saved by Excel, so formulas have their calculated va
 uv run umbra serve
 ```
 
-This opens `http://localhost:8765` with your total, the change since last month and this year, net worth over time, allocation by group, currency exposure, an accounts table, and the chat beside it. Click a bar or an account to ask about it. **Re-import** reads the workbook again.
+This opens `http://localhost:8765` with your total, the change since last month and this year, net worth over time, allocation by group, currency exposure, an accounts table, and the chat beside it. Click a bar or an account to ask about it. The year buttons at the top show the dashboard as of the end of a past year. **Re-import** reads the workbook again.
 
 **Upload** takes a workbook (.xlsx) from your computer and stores a copy in `~/.umbra/workbooks/`. If you already have a mapping, it asks whether this is a newer version of the same tracker (read with your mapping) or a different tracker. For a new tracker it does what `umbra init` does: drafts a mapping, checks it against the workbook's own total, and imports it. Your previous mapping is kept as `mapping.backup-<date>.yaml`. If the workbook has more than one total, you can pick which one to trace.
 

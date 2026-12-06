@@ -37,17 +37,25 @@ def _change(conn, base: str, start: str | None, end: str, end_value: float | Non
     return {"from": start, "value": round(end_value - a, 2), "pct": round((end_value - a) / a * 100, 2) if a else None}
 
 
-def dashboard(conn: sqlite3.Connection) -> dict:
+def dashboard(conn: sqlite3.Connection, year: str | None = None) -> dict:
+    """Everything the page shows, as of the latest month, or as of the last month of `year` (charts limited
+    to that year)."""
     meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
     base = meta.get("base_currency", "EUR")
-    months = [r[0] for r in conn.execute("SELECT DISTINCT month FROM snapshots ORDER BY month")]
-    if not months:
+    all_months = [r[0] for r in conn.execute("SELECT DISTINCT month FROM snapshots ORDER BY month")]
+    if not all_months:
         return {"empty": True}
+    years = sorted({m[:4] for m in all_months}, reverse=True)
+    if year not in years:
+        year = None
+    months = [m for m in all_months if m[:4] == year] if year else all_months
     latest = months[-1]
     history = [{"month": m, "total": (round(v, 2) if (v := _value(conn, m, base)) is not None else None)}
                for m in months]
     total = history[-1]["total"]
-    prev = months[-2] if len(months) > 1 else None
+    i = all_months.index(latest)
+    prev = all_months[i - 1] if i else None
+    months = all_months[: i + 1]  # for the year-start lookup below
     year_start = next((m for m in months if m >= f"{latest[:4]}-01"), None)
     year_start = add_months(year_start, -1) if year_start and add_months(year_start, -1) in months else year_start
 
@@ -90,7 +98,7 @@ def dashboard(conn: sqlite3.Connection) -> dict:
         warnings.append(f"{len(missing)} month(s) have no total because an exchange rate is missing "
                         f"(e.g. {missing[-1]}). Run 'umbra rates-template' to fill them.")
     return {
-        "base": base, "latest": latest, "first": months[0],
+        "base": base, "latest": latest, "first": history[0]["month"], "year": year, "years": years,
         "workbook": meta.get("workbook"), "imported_at": meta.get("imported_at"),
         "can_reimport": bool(meta.get("workbook_path")),
         "total": total,
@@ -297,10 +305,13 @@ def _handler(app: App, port: int):
                 self._send(200, page, "text/html; charset=utf-8")
             elif self.path == "/api/status":
                 self._json({"has_mapping": app.mapping_path().exists()})
-            elif self.path == "/api/dashboard":
+            elif self.path.split("?")[0] == "/api/dashboard":
+                from urllib.parse import parse_qs, urlsplit
+
+                year = (parse_qs(urlsplit(self.path).query).get("year") or [None])[0]
                 try:
                     with app.conn() as c:
-                        self._json(dashboard(c))
+                        self._json(dashboard(c, year))
                 except FileNotFoundError as e:
                     self._json({"empty": True, "error": str(e)})
             elif self.path == "/api/models":

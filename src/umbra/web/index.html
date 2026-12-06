@@ -7,102 +7,159 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='r' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23E8EEFF'/%3E%3Cstop offset='1' stop-color='%237F9BFF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%23000'/%3E%3Ccircle cx='32' cy='32' r='15' fill='url(%23r)'/%3E%3Ccircle cx='33.4' cy='31' r='13.6' fill='%23000'/%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #07080b; --panel: #0f1116; --panel2: #151821; --line: #232734; --text: #e6e9f2;
-    --muted: #8b92a6; --accent: #8fa8ff; --accent2: #c9d5ff; --up: #5fd39a; --down: #ff7b7b;
-    --warn: #f2c46d; --radius: 14px;
+    --bg: #05060a; --text: #eef1fa; --muted: #8b92a6; --faint: #5d6479;
+    --accent: #8fa8ff; --accent2: #c9d5ff; --rim: #7F9BFF; --up: #5fd39a; --down: #ff7b7b; --warn: #f2c46d;
+    --glass: linear-gradient(180deg, rgba(255,255,255,.065), rgba(255,255,255,.02));
+    --glass-line: rgba(255,255,255,.085); --glass-hi: rgba(255,255,255,.04);
+    --panel2: rgba(255,255,255,.05); --line: rgba(255,255,255,.08);
+    --radius: 26px;
     --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+  html, body { margin: 0; height: 100%; color: var(--text); font: 14px/1.45 var(--font); }
+  body {
+    background:
+      radial-gradient(900px 620px at -5% -10%, rgba(127,155,255,.22), transparent 62%),
+      radial-gradient(700px 520px at 105% 110%, rgba(143,168,255,.13), transparent 60%),
+      radial-gradient(600px 400px at 60% 40%, rgba(90,110,200,.06), transparent 70%),
+      var(--bg);
+    background-attachment: fixed;
+  }
   button, select { font: inherit; color: inherit; cursor: pointer; }
-  select.btn { color: var(--text); max-width: 160px; min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; }
-  select.btn option { background: var(--panel2); color: var(--text); }
-  .chat-head .btn { white-space: nowrap; }
-  .chat-head button.btn, .chat-head .avatar { flex: none; }
-  .chat-head .title { min-width: 0; }
-  .chat { min-width: 0; overflow: hidden; }
-  header { display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: .02em; }
-  .meta { color: var(--muted); font-size: 12.5px; }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.08); border-radius: 8px; }
+
+  .glass { background: var(--glass); border: 1px solid var(--glass-line); border-radius: var(--radius);
+           backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%);
+           box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 24px 48px -28px rgba(0,0,0,.8); }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 16px 22px 4px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; letter-spacing: .02em; padding: 7px 16px 7px 8px; border-radius: 999px; }
+  .brand .mark { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.06); border: 1px solid var(--glass-line); }
+  .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .spacer { flex: 1; }
-  .btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 6px 12px; }
-  .btn:hover { border-color: var(--accent); }
-  .btn:disabled { opacity: .5; cursor: default; }
-  select.btn { appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 18px; padding: 18px 22px; height: calc(100% - 61px); }
-  .dash { overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 16px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
-  .card h2 { margin: 0 0 12px; font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .kpi .label { color: var(--muted); font-size: 12.5px; }
-  .kpi .value { font-size: 26px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
-  .kpi .sub { font-size: 12.5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .years { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; flex: none; }
+  .years:empty { display: none; }
+  .years button { border: 0; background: transparent; color: var(--muted); padding: 6px 13px; border-radius: 999px; font-family: var(--mono); font-size: 12px; }
+  .years button:hover { color: var(--text); }
+  .years button.on { background: linear-gradient(180deg, rgba(143,168,255,.32), rgba(127,155,255,.16)); color: var(--text); box-shadow: inset 0 1px 0 rgba(255,255,255,.15); }
+  .btn { background: rgba(255,255,255,.055); border: 1px solid var(--glass-line); border-radius: 999px; padding: 8px 16px; display: inline-flex; align-items: center; gap: 8px;
+         box-shadow: inset 0 1px 0 rgba(255,255,255,.06); transition: border-color .15s, background .15s; }
+  .btn:hover { border-color: rgba(143,168,255,.55); background: rgba(143,168,255,.1); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn svg { width: 14px; height: 14px; }
+  select.btn { appearance: none; color: var(--text); max-width: 136px; min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; padding-right: 30px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat; background-color: rgba(255,255,255,.055); }
+  select.btn option { background: #12151e; color: var(--text); }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 430px; gap: 18px; padding: 14px 22px 20px; height: calc(100% - 64px); }
+  .dash { overflow-y: auto; padding: 4px 6px 4px 2px; display: flex; flex-direction: column; gap: 14px; }
+  .card { padding: 18px 20px; position: relative; }
+  .card h2 { margin: 0 0 14px; font-size: 13px; font-weight: 500; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .card h2 .r { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--faint); font-weight: 400; }
+
+  .kpis { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 14px; }
+  .kpi { display: flex; flex-direction: column; min-height: 168px; overflow: hidden; }
+  .kpi .label { color: var(--muted); font-size: 13px; }
+  .kpi .value { margin: auto 0 12px; color: var(--text); }
+  .kpi .value svg { display: block; height: 26px; width: auto; max-width: 100%; overflow: visible; }
+  .kpi .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .kpi.hero { background: radial-gradient(120% 120% at 15% 0%, rgba(143,168,255,.34), rgba(127,155,255,.08) 55%, rgba(255,255,255,.02) 100%);
+              border-color: rgba(169,188,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 30px 60px -30px rgba(127,155,255,.45); }
+  .kpi.hero .value svg { height: 36px; filter: drop-shadow(0 0 6px rgba(201,213,255,.35)); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+          background: rgba(255,255,255,.06); border: 1px solid var(--glass-line); color: var(--muted); white-space: nowrap; }
+  .pill.up { color: var(--up); } .pill.down { color: var(--down); }
+  .tag { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
   .up { color: var(--up); } .down { color: var(--down); }
-  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-  .chart { position: relative; }
-  .chart svg { display: block; width: 100%; height: 220px; }
-  .tip { position: absolute; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap; display: none; }
-  .bars .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name num" "track track"; align-items: center; gap: 4px 10px; padding: 6px 6px; border-radius: 8px; cursor: pointer; }
-  .bars .name { grid-area: name; } .bars .num { grid-area: num; } .bars .track { grid-area: track; }
-  .bars .row:hover { background: var(--panel2); }
-  .bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bars .track { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
-  .bars .fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
-  .bars .num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
-  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { padding: 7px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .chart { position: relative; height: 230px; }
+  .chart svg { display: block; width: 100%; height: 100%; }
+  .chart .col:hover .lit, .chart .col.on .lit { fill: #fff; }
+  .tip { position: absolute; pointer-events: none; background: rgba(14,16,24,.92); border: 1px solid var(--glass-line); border-radius: 12px; padding: 7px 10px; font-size: 12px; white-space: nowrap; display: none; backdrop-filter: blur(8px); }
+  .tip b { font-family: var(--mono); font-weight: 500; }
+
+  .bars .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name num" "track track"; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 14px; cursor: pointer; }
+  .bars .name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bars .num { grid-area: num; text-align: right; color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
+  .bars .track { grid-area: track; height: 8px; position: relative;
+    background: radial-gradient(circle at 4px 4px, rgba(255,255,255,.1) 2.2px, transparent 2.7px) 0 0 / 9px 8px repeat-x; }
+  .bars .fill { position: absolute; inset: 0 auto 0 0;
+    background: radial-gradient(circle at 4px 4px, var(--accent2) 2.2px, transparent 2.7px) 0 0 / 9px 8px repeat-x;
+    filter: drop-shadow(0 0 3px rgba(143,168,255,.55)); }
+  .bars .row:first-child .fill { background-image: radial-gradient(circle at 4px 4px, #fff 2.3px, transparent 2.8px); }
+  .bars .row:hover { background: rgba(255,255,255,.045); }
+
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+  th, td { padding: 10px 10px; text-align: right; }
+  td { border-top: 1px solid rgba(255,255,255,.05); }
   th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
-  th { color: var(--muted); font-weight: 500; font-size: 12px; }
-  tbody tr { cursor: pointer; } tbody tr:hover td { background: var(--panel2); }
+  th { color: var(--faint); font-weight: 500; font-size: 12px; }
+  td:nth-child(n+3) { font-family: var(--mono); font-size: 12.5px; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td { background: rgba(255,255,255,.04); }
+  tbody tr:hover td:first-child { border-radius: 12px 0 0 12px; } tbody tr:hover td:last-child { border-radius: 0 12px 12px 0; }
   td.muted { color: var(--muted); }
-  .warn { border-color: #4a3d1f; background: #17130a; color: var(--warn); }
+  .warn { border-color: rgba(242,196,109,.25); background: rgba(242,196,109,.06); color: var(--warn); }
   .warn ul { margin: 0; padding-left: 18px; }
   .empty { color: var(--muted); padding: 40px; text-align: center; }
 
-  .chat { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); min-height: 0; }
-  .chat-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  .chat-head .title { font-weight: 600; line-height: 1.2; }
-  .chat-head .status { display: block; white-space: nowrap; font-size: 11.5px; font-weight: 400; color: var(--muted); }
-  .status .live { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--up); margin-right: 5px; vertical-align: 1px; box-shadow: 0 0 6px var(--up); }
+  .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+  .chat-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 12px 16px; }
+  .chat-head .title { font-weight: 600; line-height: 1.2; min-width: 0; overflow: hidden; }
+  .chat-head .btn { white-space: nowrap; padding: 7px 13px; font-size: 13px; }
+  .chat-head select.btn { padding-right: 28px; }
+  .chat-head button.btn, .chat-head .avatar { flex: none; }
+  .chat-head .status { display: block; white-space: nowrap; font-size: 11px; font-weight: 400; color: var(--muted); font-family: var(--mono); }
+  .status .live { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--up); margin-right: 6px; vertical-align: 1px; box-shadow: 0 0 8px var(--up); }
   .bot-row { display: flex; gap: 8px; align-items: flex-start; align-self: flex-start; max-width: 96%; }
   .bot-row .msg { max-width: none; }
   .avatar { flex: none; width: 30px; height: 30px; }
-  .avatar.big { width: 34px; height: 34px; }
+  .avatar.big { width: 38px; height: 38px; padding: 3px; border-radius: 50%; background: rgba(255,255,255,.05); border: 1px solid var(--glass-line); }
   /* The robot is drawn through <use>, so only plain selectors and inherited variables reach its eyes. */
   .eye { fill: var(--eye, #cfdaff); transform-box: fill-box; transform-origin: center; animation: var(--eye-anim, blinkeye 5s infinite); }
   .avatar.thinking { --eye: #8fa8ff; --eye-anim: scan .9s ease-in-out infinite alternate; }
   @keyframes blinkeye { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
   @keyframes scan { from { transform: translateX(-1.6px); } to { transform: translateX(1.6px); } }
-  .log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
-  .msg { max-width: 92%; padding: 9px 12px; border-radius: 12px; }
-  .msg.user { align-self: flex-end; background: #1d2440; border: 1px solid #2c3870; }
-  .msg.bot { align-self: flex-start; background: var(--panel2); border: 1px solid var(--line); }
+  .log { flex: 1; overflow-y: auto; padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 92%; padding: 10px 14px; border-radius: 20px; }
+  .msg.user { align-self: flex-end; background: linear-gradient(180deg, rgba(143,168,255,.28), rgba(127,155,255,.16)); border: 1px solid rgba(169,188,255,.25); border-bottom-right-radius: 8px; }
+  .msg.bot { align-self: flex-start; background: rgba(255,255,255,.045); border: 1px solid var(--glass-line); border-top-left-radius: 8px; }
   .msg.bot p { margin: 0 0 8px; } .msg.bot p:last-child { margin-bottom: 0; }
   .msg.bot ul, .msg.bot ol { margin: 4px 0 8px; padding-left: 20px; }
   .msg.err { color: var(--down); }
-  .tool { font-size: 11.5px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; margin-bottom: 6px; }
+  .tool { font-size: 11px; color: var(--faint); font-family: var(--mono); margin-bottom: 6px; }
   .cursor::after { content: "▍"; color: var(--accent); animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
   .starters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
-  .chip { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; color: var(--muted); }
-  .chip:hover { color: var(--text); border-color: var(--accent); }
-  form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
-  textarea { flex: 1; resize: none; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font: inherit; height: 42px; max-height: 140px; }
-  textarea:focus { outline: none; border-color: var(--accent); }
-  .send { background: var(--accent); color: #0a0c14; border: 0; border-radius: 10px; padding: 0 16px; font-weight: 600; }
-  .note { font-size: 11.5px; color: var(--muted); padding: 0 14px 10px; }
-  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); max-width: 640px; }
-  dialog pre { white-space: pre-wrap; font-size: 12.5px; max-height: 50vh; overflow: auto; }
+  .chip { background: rgba(255,255,255,.04); border: 1px solid var(--glass-line); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; color: var(--muted); }
+  .chip:hover { color: var(--text); border-color: rgba(143,168,255,.55); }
+  #form { display: flex; align-items: center; gap: 8px; margin: 4px 12px 8px; padding: 6px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--glass-line); }
+  textarea { flex: 1; resize: none; background: transparent; color: var(--text); border: 0; padding: 8px 6px 8px 12px; font: inherit; height: 38px; max-height: 140px; }
+  textarea:focus { outline: none; }
+  #form:focus-within { border-color: rgba(143,168,255,.5); }
+  .send { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(201,213,255,.4); display: grid; place-items: center;
+          background: radial-gradient(circle at 35% 30%, #dfe6ff, var(--accent) 70%); color: #0a0c14; box-shadow: 0 0 18px rgba(143,168,255,.45); }
+  .send:disabled { opacity: .5; }
+  .send svg { width: 16px; height: 16px; }
+  .note { font-size: 11px; color: var(--faint); padding: 0 18px 14px; text-align: center; }
+
+  dialog { background: linear-gradient(180deg, rgba(30,34,48,.96), rgba(14,16,24,.96)); color: var(--text); border: 1px solid var(--glass-line); border-radius: 24px; max-width: 640px; padding: 22px 24px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  dialog::backdrop { background: rgba(3,4,8,.6); backdrop-filter: blur(4px); }
+  dialog h3 { margin: 0 0 10px; font-weight: 600; }
+  dialog pre { white-space: pre-wrap; font-size: 12px; max-height: 50vh; overflow: auto; color: var(--muted); }
   dialog p { color: var(--muted); margin: 0 0 12px; }
   dialog form, .dlg-actions { border: 0; padding: 12px 0 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .dlg-actions:empty { display: none; }
   .dlg-actions select { color: var(--text); max-width: 100%; }
   .btn.primary { background: var(--accent); color: #0a0c14; border-color: var(--accent); font-weight: 600; }
-  .choice { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 10px 12px; }
-  .choice b { display: block; } .choice span { color: var(--muted); font-size: 12.5px; }
+  .choice { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 14px 18px; border-radius: 18px; }
+  .choice b { display: block; font-weight: 600; } .choice span { color: var(--muted); font-size: 12.5px; }
   .working::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } .chat { height: 600px; } .two, .kpis { grid-template-columns: 1fr; } }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } .chat { height: 640px; } .two, .kpis { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -125,22 +182,23 @@
   </symbol>
 </svg>
 <header>
-  <div class="brand">
-    <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8EEFF"/><stop offset="1" stop-color="#7F9BFF"/></linearGradient></defs><circle cx="32" cy="32" r="15" fill="url(#r)"/><circle cx="33.4" cy="31" r="13.6" fill="#07080b"/></svg>
+  <div class="brand glass">
+    <span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8EEFF"/><stop offset="1" stop-color="#7F9BFF"/></linearGradient></defs><circle cx="32" cy="32" r="15" fill="url(#r)"/><circle cx="33.4" cy="31" r="13.6" fill="#0b0d14"/></svg></span>
     umbra
   </div>
   <div class="meta" id="meta"></div>
   <div class="spacer"></div>
-  <button class="btn" id="upload" title="Upload a workbook (.xlsx)">Upload</button>
-  <button class="btn" id="reimport" title="Read the workbook again">Re-import</button>
+  <div class="years glass" id="years" role="tablist" aria-label="Year"></div>
+  <button class="btn" id="upload" title="Upload a workbook (.xlsx)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11V2M4.5 5.5 8 2l3.5 3.5M2.5 11v2.5h11V11"/></svg>Upload</button>
+  <button class="btn" id="reimport" title="Read the workbook again"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3"/></svg><span>Re-import</span></button>
   <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
 </header>
 <main>
   <section class="dash" id="dash"><div class="empty">Loading…</div></section>
-  <section class="chat">
+  <section class="chat glass">
     <div class="chat-head">
       <svg class="avatar big" id="head-avatar"><use href="#robot"/></svg>
-      <span class="title">Umbra<span class="status"><span class="live"></span>local · offline</span></span>
+      <span class="title">Umbra<span class="status"><span class="live"></span>offline</span></span>
       <span class="spacer"></span>
       <select class="btn" id="model" title="Ollama model"></select>
       <button class="btn" id="reset" title="Start a new conversation">New chat</button>
@@ -149,7 +207,7 @@
     <div class="starters" id="starters"></div>
     <form id="form">
       <textarea id="q" placeholder="Ask Umbra about your portfolio…" rows="1"></textarea>
-      <button class="send" id="send">Ask</button>
+      <button class="send" id="send" title="Ask"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
     </form>
     <div class="note">Runs on your computer with a local model. General analysis, not financial advice.</div>
   </section>
@@ -159,7 +217,7 @@
 <script>
 const H = { "Content-Type": "application/json", "X-Umbra": "1" };
 const $ = (id) => document.getElementById(id);
-let D = null, busy = false;
+let D = null, busy = false, YEAR = "";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (v, ccy, digits = 0) => v == null ? "—" : new Intl.NumberFormat(undefined, { style: "currency", currency: ccy || D.base, maximumFractionDigits: digits, minimumFractionDigits: digits }).format(v);
@@ -168,8 +226,35 @@ const pct = (v) => v == null ? "" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
 const monthName = (m) => new Date(m + "-01T00:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
 
+// ---------------------------------------------------------------- dot-matrix numbers
+const GLYPHS = {
+  "0": ["01110","10001","10011","10101","11001","10001","01110"], "1": ["00100","01100","00100","00100","00100","00100","01110"],
+  "2": ["01110","10001","00001","00010","00100","01000","11111"], "3": ["11110","00001","00001","01110","00001","00001","11110"],
+  "4": ["00010","00110","01010","10010","11111","00010","00010"], "5": ["11111","10000","11110","00001","00001","10001","01110"],
+  "6": ["00110","01000","10000","11110","10001","10001","01110"], "7": ["11111","00001","00010","00100","01000","01000","01000"],
+  "8": ["01110","10001","10001","01110","10001","10001","01110"], "9": ["01110","10001","10001","01111","00001","00010","01100"],
+  "€": ["00111","01000","11110","01000","11110","01000","00111"], "$": ["00100","01111","10100","01110","00101","11110","00100"],
+  "£": ["00110","01001","01000","11100","01000","01000","11111"], "¥": ["10001","01010","11111","00100","11111","00100","00100"],
+  "+": ["00000","00100","00100","11111","00100","00100","00000"], "−": ["00000","00000","00000","11111","00000","00000","00000"],
+  "-": ["00000","00000","00000","11111","00000","00000","00000"], "%": ["11001","11010","00010","00100","01000","01011","10011"],
+  ",": ["00","00","00","00","00","01","10"], ".": ["0","0","0","0","0","0","1"], "'": ["1","1","0","0","0","0","0"],
+  " ": ["000","000","000","000","000","000","000"], " ": ["00","00","00","00","00","00","00"], " ": ["00","00","00","00","00","00","00"],
+};
+// Text drawn as lit dots, like an LED display. Characters after `dimFrom` are dimmer (the cents).
+function dots(text, dimFrom = Infinity) {
+  if ([...text].some((c) => !GLYPHS[c])) return `<span style="font:600 30px var(--mono)">${esc(text)}</span>`;
+  let x = 0, out = "";
+  [...text].forEach((c, k) => {
+    const g = GLYPHS[c], op = k >= dimFrom ? .35 : 1;
+    g.forEach((row, r) => [...row].forEach((b, i) => { if (b === "1") out += `<circle cx="${x + i + .5}" cy="${r + .5}" r=".42" opacity="${op}"/>`; }));
+    x += g[0].length + 1;
+  });
+  return `<svg viewBox="0 0 ${x - 1} 7" fill="currentColor" aria-label="${esc(text)}" role="img">${out}</svg>`;
+}
+const centsAt = (s) => { const m = s.match(/[.,]\d{2}$/); return m ? s.length - 3 : Infinity; };
+
 async function load() {
-  const r = await fetch("/api/dashboard");
+  const r = await fetch("/api/dashboard" + (YEAR ? "?year=" + YEAR : ""));
   D = await r.json();
   render();
 }
@@ -177,26 +262,38 @@ async function load() {
 function render() {
   const dash = $("dash");
   if (D.empty) {
-    dash.innerHTML = `<div class="card empty">No data yet. Click <b>Upload</b> and pick your tracker workbook, or run <code>umbra init &lt;workbook&gt;</code> and <code>umbra import &lt;workbook&gt;</code>, then reload.<br>${esc(D.error || "")}</div>`;
+    dash.innerHTML = `<div class="card glass empty">No data yet. Click <b>Upload</b> and pick your tracker workbook, or run <code>umbra init &lt;workbook&gt;</code> and <code>umbra import &lt;workbook&gt;</code>, then reload.<br>${esc(D.error || "")}</div>`;
     $("reimport").disabled = true;
     return;
   }
-  $("meta").textContent = `${D.workbook || ""} · ${monthName(D.first)} – ${monthName(D.latest)} · imported ${D.imported_at ? new Date(D.imported_at).toLocaleString() : "?"}`;
+  $("meta").textContent = `${D.workbook || ""} · ${monthName(D.first)} – ${monthName(D.latest)}`;
+  $("meta").title = `imported ${D.imported_at ? new Date(D.imported_at).toLocaleString() : "?"}`;
   $("reimport").disabled = !D.can_reimport;
+  const yrs = D.years.length > 1 ? ["", ...D.years] : [];
+  $("years").innerHTML = yrs.map((y) => `<button role="tab" data-y="${y}" class="${(D.year || "") === y ? "on" : ""}" aria-selected="${(D.year || "") === y}">${y || "All"}</button>`).join("");
+  $("years").querySelectorAll("button").forEach((b) => b.onclick = () => { YEAR = b.dataset.y; load(); });
   const mc = D.month_change, ytd = D.ytd;
+  const total = money(D.total, null, 2);
+  const arrow = (v) => v > 0 ? "▲" : v < 0 ? "▼" : "•";
+  const kpi = (label, v, p, tag) => `<div class="card glass kpi"><div class="label">${label}</div>
+      <div class="value">${v == null ? dots("-") : dots(signed(v))}</div>
+      <div class="foot"><span class="pill ${cls(v)}">${v == null ? "no data" : `${arrow(v)} ${pct(p) || "—"}`}</span><span class="tag">${tag}</span></div></div>`;
   dash.innerHTML = `
     <div class="kpis">
-      <div class="card kpi"><div class="label">Total · ${monthName(D.latest)}</div><div class="value">${money(D.total)}</div><div class="sub muted">${D.accounts.length} accounts</div></div>
-      <div class="card kpi"><div class="label">Since ${mc ? monthName(mc.from) : "last month"}</div><div class="value ${cls(mc?.value)}">${mc ? signed(mc.value) : "—"}</div><div class="sub ${cls(mc?.value)}">${mc ? pct(mc.pct) : ""}</div></div>
-      <div class="card kpi"><div class="label">Year to date${ytd ? " · from " + monthName(ytd.from) : ""}</div><div class="value ${cls(ytd?.value)}">${ytd ? signed(ytd.value) : "—"}</div><div class="sub ${cls(ytd?.value)}">${ytd ? pct(ytd.pct) : ""}</div></div>
+      <div class="card glass kpi hero"><div class="label">Net worth</div>
+        <div class="value">${dots(total, centsAt(total))}</div>
+        <div class="foot"><span class="pill">${D.accounts.length} accounts · ${esc(D.base)}</span><span class="tag">${monthName(D.latest).toUpperCase()}</span></div></div>
+      ${kpi(`Since ${mc ? monthName(mc.from) : "last month"}`, mc?.value, mc?.pct, "1M")}
+      ${D.year && D.latest.slice(5) === "12" ? kpi(`Over ${D.year}${ytd ? " · since " + monthName(ytd.from) : ""}`, ytd?.value, ytd?.pct, D.year)
+        : kpi(`Year to date${ytd ? " · since " + monthName(ytd.from) : ""}`, ytd?.value, ytd?.pct, "YTD")}
     </div>
-    ${D.warnings.length ? `<div class="card warn"><ul>${D.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
-    <div class="card"><h2>Net worth (${esc(D.base)})</h2><div class="chart" id="line"><div class="tip" id="tip"></div></div></div>
+    ${D.warnings.length ? `<div class="card glass warn"><ul>${D.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+    <div class="card glass"><h2>${D.year ? "Net worth in " + D.year : "Net worth over time"}<span class="r">${esc(D.base)} · ${D.history.length} months</span></h2><div class="chart" id="line"><div class="tip" id="tip"></div></div></div>
     <div class="two">
-      <div class="card"><h2>Allocation by group</h2><div class="bars" id="groups"></div></div>
-      <div class="card"><h2>Currency exposure</h2><div class="bars" id="ccys"></div></div>
+      <div class="card glass"><h2>Allocation by group</h2><div class="bars" id="groups"></div></div>
+      <div class="card glass"><h2>Currency exposure</h2><div class="bars" id="ccys"></div></div>
     </div>
-    <div class="card"><h2>Accounts · ${monthName(D.latest)}</h2>
+    <div class="card glass"><h2>Accounts<span class="r">${monthName(D.latest)}</span></h2>
       <table><thead><tr><th>Account</th><th>Group</th><th>Own currency</th><th>${esc(D.base)}</th><th>Month change</th></tr></thead>
       <tbody>${D.accounts.map((a) => `<tr data-q="How has ${esc(a.account)} changed over the last 12 months, and what stands out?">
         <td>${esc(a.account)}</td><td class="muted">${esc(a.group)}</td>
@@ -210,53 +307,51 @@ function render() {
 }
 
 function bars(el, rows) {
-  const max = Math.max(...rows.map((r) => r.pct), 1);
-  el.innerHTML = rows.map((r, i) => `<div class="row" data-i="${i}" title="Ask about this"><span class="name">${esc(r.name)}</span><span class="track"><span class="fill" style="display:block;width:${(r.pct / max) * 100}%"></span></span><span class="num">${r.right}</span></div>`).join("");
+  el.innerHTML = rows.map((r, i) => `<div class="row" data-i="${i}" title="Ask about this"><span class="name">${esc(r.name)}</span><span class="track"><span class="fill" style="width:${Math.max(r.pct, 0)}%;width:round(down, ${Math.max(r.pct, 0)}%, 9px)"></span></span><span class="num">${r.right}</span></div>`).join("");
   el.querySelectorAll(".row").forEach((row) => row.onclick = () => ask(rows[+row.dataset.i].q));
 }
 
+// Net worth as columns of dots: one column per month, lit up to that month's total.
 function line(el, pts) {
-  const W = 800, Hh = 220, L = 64, R = 12, T = 12, B = 26;
   const vals = pts.map((p) => p.total).filter((v) => v != null);
   if (!vals.length) { el.insertAdjacentHTML("beforeend", `<div class="empty">No totals to chart.</div>`); return; }
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  const pad = (hi - lo) * 0.08 || hi * 0.05 || 1; lo -= pad; hi += pad;
-  const x = (i) => L + (i / Math.max(pts.length - 1, 1)) * (W - L - R);
-  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (Hh - T - B);
-  let path = "", area = "", seg = [], dots = "";
-  const flush = () => {
-    if (seg.length === 1) dots += `<circle cx="${seg[0][0]}" cy="${seg[0][1]}" r="4" fill="#a9bcff"/>`;
-    else if (seg.length) {
-      path += "M" + seg.map(([a, b]) => `${a},${b}`).join("L");
-      area += `M${seg[0][0]},${Hh - B}L` + seg.map(([a, b]) => `${a},${b}`).join("L") + `L${seg[seg.length - 1][0]},${Hh - B}Z`;
-    }
-    seg = [];
+  const draw = () => {
+    el.querySelector("svg")?.remove();
+    const W = el.clientWidth || 800, Hh = el.clientHeight || 230, L = 4, B = 24, T = 6;
+    const n = pts.length, rows = 14;
+    const colW = (W - L) / n, rowH = (Hh - T - B) / rows;
+    const r = Math.max(1.2, Math.min(colW, rowH) * 0.3);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    lo = Math.max(0, lo - (hi - lo) * 0.25 || lo * 0.8);
+    const lit = (v) => Math.max(1, Math.round(((v - lo) / ((hi - lo) || 1)) * rows));
+    const last = n - 1, step = Math.ceil(n / 7);
+    let svg = "";
+    pts.forEach((p, i) => {
+      const cx = L + colW * (i + .5), k = p.total == null ? 0 : lit(p.total), isLast = i === last;
+      let col = `<g class="col${isLast ? " on" : ""}" data-i="${i}"><rect x="${cx - colW / 2}" y="0" width="${colW}" height="${Hh}" fill="transparent"/>`;
+      for (let j = 0; j < rows; j++) {
+        const cy = T + rowH * (rows - j - .5), on = j < k;
+        col += `<circle class="${on ? "lit" : ""}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(2)}" fill="${on ? (isLast ? "#fff" : "#a9bcff") : "rgba(255,255,255,.07)"}" ${on && !isLast ? `opacity="${(.45 + .55 * (j + 1) / rows).toFixed(2)}"` : ""}/>`;
+      }
+      svg += col + "</g>";
+      if ((i % step === 0 && last - i >= step * 0.6) || i === last)
+        svg += `<text x="${cx}" y="${Hh - 6}" text-anchor="${i === last && last ? "end" : i === 0 ? "start" : "middle"}" fill="#5d6479" font-size="10.5" font-family="ui-monospace, Menlo, monospace">${monthName(p.month).toUpperCase()}</text>`;
+    });
+    el.insertAdjacentHTML("afterbegin", `<svg><defs><filter id="glow"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#glow)">${svg}</g></svg>`);
+    const tip = el.querySelector(".tip");
+    el.querySelectorAll(".col").forEach((g) => {
+      g.onmouseenter = () => {
+        const i = +g.dataset.i, p = pts[i];
+        el.querySelectorAll(".col.on").forEach((c) => c.classList.remove("on")); g.classList.add("on");
+        tip.style.display = "block";
+        tip.innerHTML = `${monthName(p.month)}<br><b>${p.total == null ? "no total (missing rate)" : money(p.total, null, 2)}</b>`;
+        tip.style.left = Math.min(L + colW * (i + 1) + 6, W - 160) + "px"; tip.style.top = "6px";
+      };
+    });
+    el.querySelector("svg").onmouseleave = () => { tip.style.display = "none"; el.querySelectorAll(".col.on").forEach((c) => c.classList.remove("on")); el.querySelector(`.col[data-i="${last}"]`)?.classList.add("on"); };
   };
-  pts.forEach((p, i) => p.total == null ? flush() : seg.push([x(i).toFixed(1), y(p.total).toFixed(1)]));
-  flush();
-  const ticks = [0, 0.5, 1].map((f) => lo + (hi - lo) * f);
-  const step = Math.ceil(pts.length / 8);
-  const last = pts.length - 1;
-  const labels = pts.map((p, i) => (i % step === 0 && last - i >= step * 0.6) || i === last ? `<text x="${x(i)}" y="${Hh - 6}" text-anchor="${i === last && last ? "end" : i === 0 ? "start" : "middle"}">${monthName(p.month)}</text>` : "").join("");
-  el.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">
-    <defs><linearGradient id="fillg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fa8ff" stop-opacity=".28"/><stop offset="1" stop-color="#8fa8ff" stop-opacity="0"/></linearGradient></defs>
-    <g fill="#8b92a6" font-size="11">${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="#232734"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${money(t)}</text>`).join("")}${labels}</g>
-    <path d="${area}" fill="url(#fillg)"/><path d="${path}" fill="none" stroke="#a9bcff" stroke-width="2" vector-effect="non-scaling-stroke"/>${dots}
-    <circle id="dot" r="4" fill="#e8eeff" style="display:none"/>
-    <rect x="${L}" y="0" width="${W - L - R}" height="${Hh}" fill="transparent" id="hit"/></svg>`);
-  const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), dot = el.querySelector("#dot");
-  el.querySelector("#hit").onmousemove = (e) => {
-    const r = svg.getBoundingClientRect();
-    const i = Math.round(((e.clientX - r.left) / r.width * W - L) / (W - L - R) * (pts.length - 1));
-    const p = pts[Math.max(0, Math.min(pts.length - 1, i))];
-    if (!p) return;
-    tip.style.display = "block";
-    tip.innerHTML = `${monthName(p.month)}<br><b>${p.total == null ? "no total (missing rate)" : money(p.total, null, 2)}</b>`;
-    const px = x(pts.indexOf(p)) / W * r.width;
-    tip.style.left = Math.min(px + 12, r.width - 150) + "px"; tip.style.top = "10px";
-    if (p.total != null) { dot.setAttribute("cx", x(pts.indexOf(p))); dot.setAttribute("cy", y(p.total)); dot.style.display = ""; }
-  };
-  el.querySelector("#hit").onmouseleave = () => { tip.style.display = "none"; dot.style.display = "none"; };
+  draw();
+  new ResizeObserver(() => draw()).observe(el);
 }
 
 // ---------------------------------------------------------------- chat
@@ -358,9 +453,9 @@ $("reset").onclick = async () => {
   $("log").innerHTML = ""; $("starters").style.display = ""; greet();
 };
 $("reimport").onclick = async () => {
-  const b = $("reimport"); b.disabled = true; b.textContent = "Importing…";
+  const b = $("reimport"), t = b.querySelector("span"); b.disabled = true; t.textContent = "Importing…";
   const res = await (await fetch("/api/import", { method: "POST", headers: H, body: "{}" })).json();
-  b.textContent = "Re-import"; b.disabled = false;
+  t.textContent = "Re-import"; b.disabled = false;
   dialog(res.ok ? "Imported" : "Import stopped", res.lines.join("\n"));
   if (res.ok) load();
 };

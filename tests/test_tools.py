@@ -182,6 +182,9 @@ def test_dashboard_matches_the_tools(conn):
     d = dashboard(conn)
     assert d["latest"] == LAST and abs(d["total"] - total_eur(LAST)) < 0.05
     assert abs(sum(g["value"] for g in d["groups"]) - d["total"]) < 0.05
+    y = dashboard(conn, "2024")
+    assert y["latest"] == "2024-12" and abs(y["total"] - total_eur("2024-12")) < 0.05
+    assert all(h["month"].startswith("2024") for h in y["history"])
 
 
 def test_month_shortcuts(conn):
