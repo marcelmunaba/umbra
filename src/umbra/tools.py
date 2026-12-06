@@ -1,0 +1,311 @@
+"""The five read-only tools the model can call.
+
+Contract (from the project plan):
+- Tools never write. They only run SELECTs over the canonical tables.
+- Every answer carries the month it refers to.
+- An unknown month, scope or asset returns {"error": ...}, never a guessed value.
+- Currency conversion uses only fx_rates from the workbook, for that same month.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Any, Callable
+
+from .db import get_meta
+from .months import months_between, parse_month
+
+NOT_TRACKED = "not tracked in this workbook"
+
+
+class ToolError(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------- helpers
+
+
+def _r(x: float | None, nd: int = 2) -> float | None:
+    return None if x is None else round(x, nd)
+
+
+def _base(conn: sqlite3.Connection) -> str:
+    return get_meta(conn, "base_currency", "EUR") or "EUR"
+
+
+def _snapshot_months(conn: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in conn.execute("SELECT DISTINCT month FROM snapshots ORDER BY month")]
+
+
+def _resolve_month(conn: sqlite3.Connection, month: str | None, available: list[str], what: str) -> str:
+    if not available:
+        raise ToolError(f"No {what} data has been imported.")
+    if month in (None, "", "latest"):
+        return available[-1]
+    m = parse_month(month)
+    if m is None:
+        raise ToolError(f"Could not read {month!r} as a month. Use YYYY-MM.")
+    if m not in available:
+        raise ToolError(f"No {what} data for {m}. Available: {available[0]} to {available[-1]}.")
+    return m
+
+
+def _resolve_scope(conn: sqlite3.Connection, scope: str | None) -> tuple[str, str | None]:
+    """Return (kind, name) where kind is 'all', 'account' or 'group'."""
+    if scope in (None, "", "all", "total", "portfolio"):
+        return "all", None
+    kind, _, name = str(scope).partition(":")
+    if not name:
+        kind, name = "", kind
+    kind, name = kind.strip().lower(), name.strip()
+    accounts = [r[0] for r in conn.execute("SELECT DISTINCT account FROM snapshots")]
+    groups = [r[0] for r in conn.execute("SELECT DISTINCT group_name FROM snapshots WHERE group_name IS NOT NULL")]
+    if kind in ("", "account"):
+        for a in accounts:
+            if a.lower() == name.lower():
+                return "account", a
+    if kind in ("", "group"):
+        for g in groups:
+            if g.lower() == name.lower():
+                return "group", g
+    raise ToolError(f"Unknown scope {scope!r}. Accounts: {', '.join(sorted(accounts))}. "
+                    f"Groups: {', '.join(sorted(groups)) or 'none'}.")
+
+
+def _rate(conn: sqlite3.Connection, month: str, frm: str, to: str) -> float | None:
+    row = conn.execute("SELECT rate FROM fx_rates WHERE month=? AND from_ccy=? AND to_ccy=?",
+                       (month, frm, to)).fetchone()
+    if row:
+        return row[0]
+    row = conn.execute("SELECT rate FROM fx_rates WHERE month=? AND from_ccy=? AND to_ccy=?",
+                       (month, to, frm)).fetchone()
+    if row and row[0]:
+        return 1.0 / row[0]
+    return None
+
+
+def convert(conn: sqlite3.Connection, amount: float, frm: str, to: str, month: str) -> float:
+    frm, to = frm.upper(), to.upper()
+    if frm == to:
+        return amount
+    rate = _rate(conn, month, frm, to)
+    if rate is None:
+        base = _base(conn)
+        if base not in (frm, to):
+            r1, r2 = _rate(conn, month, frm, base), _rate(conn, month, base, to)
+            if r1 is not None and r2 is not None:
+                rate = r1 * r2
+    if rate is None:
+        raise ToolError(f"No {frm}→{to} exchange rate in the workbook for {month}.")
+    return amount * rate
+
+
+def _currency(conn: sqlite3.Connection, currency: str | None) -> str:
+    return (currency or _base(conn)).strip().upper()
+
+
+def _total(conn: sqlite3.Connection, month: str, currency: str, kind: str, name: str | None) -> tuple[float, int]:
+    sql = "SELECT value, currency FROM snapshots WHERE month = ?"
+    args: list[Any] = [month]
+    if kind == "account":
+        sql += " AND account = ?"
+        args.append(name)
+    elif kind == "group":
+        sql += " AND group_name = ?"
+        args.append(name)
+    rows = conn.execute(sql, args).fetchall()
+    if not rows:
+        raise ToolError(f"No values for {name or 'the portfolio'} in {month}.")
+    return sum(convert(conn, r["value"], r["currency"], currency, month) for r in rows), len(rows)
+
+
+def _scope_label(kind: str, name: str | None) -> str:
+    return "all" if kind == "all" else f"{kind}:{name}"
+
+
+def _safe(fn: Callable[..., dict]) -> Callable[..., dict]:
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except ToolError as e:
+            return {"error": str(e)}
+    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
+    return wrapper
+
+
+# --------------------------------------------------------------------------- tools
+
+
+@_safe
+def get_total(conn: sqlite3.Connection, month: str | None = None, currency: str | None = None,
+              scope: str | None = "all") -> dict:
+    """Total value for a month (default latest) in a currency (default base), for all / an account / a group."""
+    m = _resolve_month(conn, month, _snapshot_months(conn), "snapshot")
+    kind, name = _resolve_scope(conn, scope)
+    ccy = _currency(conn, currency)
+    total, n = _total(conn, m, ccy, kind, name)
+    return {"month": m, "currency": ccy, "scope": _scope_label(kind, name),
+            "total": _r(total), "accounts_counted": n}
+
+
+@_safe
+def compare_periods(conn: sqlite3.Connection, from_month: str, to_month: str | None = None,
+                    scope: str | None = "all", currency: str | None = None) -> dict:
+    """Start, end, change, change % (and annualised % for spans of 12+ months) between two months."""
+    months = _snapshot_months(conn)
+    start = _resolve_month(conn, from_month, months, "snapshot")
+    end = _resolve_month(conn, to_month, months, "snapshot")
+    if start > end:
+        start, end = end, start
+    kind, name = _resolve_scope(conn, scope)
+    ccy = _currency(conn, currency)
+    a, _ = _total(conn, start, ccy, kind, name)
+    b, _ = _total(conn, end, ccy, kind, name)
+    span = months_between(start, end)
+    pct = (b - a) / a * 100 if a else None
+    ann = None
+    if span >= 12 and a > 0 and b > 0:
+        ann = ((b / a) ** (12 / span) - 1) * 100
+    return {"from_month": start, "to_month": end, "months": span, "currency": ccy,
+            "scope": _scope_label(kind, name), "start": _r(a), "end": _r(b),
+            "change": _r(b - a), "change_pct": _r(pct), "annualised_pct": _r(ann)}
+
+
+@_safe
+def get_positions(conn: sqlite3.Connection, month: str | None = None, account: str | None = None,
+                  asset: str | None = None) -> dict:
+    """Holdings with quantity, value and currency for a month (default latest)."""
+    months = [r[0] for r in conn.execute("SELECT DISTINCT month FROM positions ORDER BY month")]
+    if not months:
+        return {"error": f"Positions are {NOT_TRACKED}."}
+    m = _resolve_month(conn, month, months, "position")
+    sql, args = "SELECT account, asset, quantity, value, currency FROM positions WHERE month = ?", [m]
+    if account:
+        sql += " AND lower(account) = lower(?)"
+        args.append(account)
+    if asset:
+        sql += " AND lower(asset) = lower(?)"
+        args.append(asset)
+    rows = conn.execute(sql + " ORDER BY account, asset", args).fetchall()
+    if not rows:
+        assets = sorted({r[0] for r in conn.execute("SELECT asset FROM positions")})
+        raise_msg = f"No positions match in {m}. Known assets: {', '.join(assets)}."
+        return {"error": raise_msg}
+    return {"month": m, "positions": [
+        {"account": r["account"], "asset": r["asset"], "quantity": r["quantity"],
+         "value": _r(r["value"]), "currency": r["currency"]} for r in rows]}
+
+
+@_safe
+def get_price(conn: sqlite3.Connection, instrument: str, month: str | None = None) -> dict:
+    """Month-end price of an instrument, or the latest price if no month is given."""
+    if not conn.execute("SELECT 1 FROM prices LIMIT 1").fetchone():
+        return {"error": f"Prices are {NOT_TRACKED}."}
+    names = [r[0] for r in conn.execute("SELECT DISTINCT instrument FROM prices")]
+    match = next((n for n in names if n.lower() == str(instrument).strip().lower()), None)
+    if match is None:
+        return {"error": f"Unknown instrument {instrument!r}. Known: {', '.join(sorted(names))}."}
+    months = [r[0] for r in conn.execute(
+        "SELECT month FROM prices WHERE instrument = ? ORDER BY month", (match,))]
+    if month in (None, "", "latest"):
+        row = conn.execute("SELECT * FROM prices WHERE instrument = ? AND is_latest = 1", (match,)).fetchone()
+    else:
+        m = _resolve_month(conn, month, months, f"{match} price")
+        row = conn.execute("SELECT * FROM prices WHERE instrument = ? AND month = ?", (match, m)).fetchone()
+    return {"instrument": match, "month": row["month"], "price": row["price"],
+            "currency": row["currency"], "is_latest": bool(row["is_latest"])}
+
+
+@_safe
+def get_income(conn: sqlite3.Connection, account: str | None = None) -> dict:
+    """Each income stream, plus annual and monthly totals (per currency and in the base currency)."""
+    rows = conn.execute("SELECT name, account, annual_amount, currency FROM income ORDER BY name").fetchall()
+    if not rows:
+        return {"error": f"Income is {NOT_TRACKED}."}
+    if account:
+        rows = [r for r in rows if (r["account"] or "").lower() == account.strip().lower()]
+        if not rows:
+            return {"error": f"No income streams for account {account!r}."}
+    streams, per_ccy = [], {}
+    for r in rows:
+        streams.append({"name": r["name"], "account": r["account"], "currency": r["currency"],
+                        "annual": _r(r["annual_amount"]), "monthly": _r(r["annual_amount"] / 12)})
+        per_ccy[r["currency"]] = per_ccy.get(r["currency"], 0.0) + r["annual_amount"]
+    out: dict[str, Any] = {
+        "streams": streams,
+        "totals_by_currency": {c: {"annual": _r(v), "monthly": _r(v / 12)} for c, v in per_ccy.items()},
+    }
+    base = _base(conn)
+    fx_month = conn.execute("SELECT max(month) FROM fx_rates").fetchone()[0] or get_meta(conn, "latest_month")
+    try:
+        annual = sum(convert(conn, v, c, base, fx_month) for c, v in per_ccy.items())
+        out["total_in_base"] = {"currency": base, "annual": _r(annual), "monthly": _r(annual / 12),
+                                "fx_month": fx_month}
+    except ToolError as e:
+        out["total_in_base"] = {"error": str(e)}
+    return out
+
+
+# --------------------------------------------------------------------------- discovery & registry
+
+
+def describe(conn: sqlite3.Connection) -> dict:
+    """What was found at import: for the system prompt, so the model can map words to scopes."""
+    accounts = [{"account": r[0], "group": r[1], "currency": r[2]} for r in conn.execute(
+        "SELECT account, max(group_name), max(currency) FROM snapshots GROUP BY account ORDER BY account")]
+    groups = sorted({a["group"] for a in accounts if a["group"]})
+    instruments = [r[0] for r in conn.execute("SELECT DISTINCT instrument FROM prices ORDER BY instrument")]
+    assets = [r[0] for r in conn.execute("SELECT DISTINCT asset FROM positions ORDER BY asset")]
+    currencies = sorted({r[0] for r in conn.execute("SELECT from_ccy FROM fx_rates UNION SELECT to_ccy FROM fx_rates")}
+                        | {_base(conn)})
+    tracked = {t: bool(conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone())
+               for t in ("positions", "prices", "fx_rates", "income")}
+    return {"base_currency": _base(conn), "first_month": get_meta(conn, "first_month"),
+            "latest_month": get_meta(conn, "latest_month"), "accounts": accounts, "groups": groups,
+            "assets": assets, "instruments": instruments, "currencies": currencies, "tracked": tracked}
+
+
+TOOLS: dict[str, Callable[..., dict]] = {
+    "get_total": get_total,
+    "compare_periods": compare_periods,
+    "get_positions": get_positions,
+    "get_price": get_price,
+    "get_income": get_income,
+}
+
+_MONTH = {"type": "string", "description": "Month as YYYY-MM. Omit for the latest month."}
+_SCOPE = {"type": "string", "description": "'all' (default), 'account:<name>' or 'group:<name>'."}
+_CCY = {"type": "string", "description": "ISO currency code. Omit for the base currency."}
+
+# JSON schemas in the shape Ollama's chat API expects for `tools`.
+TOOL_SCHEMAS = [
+    {"type": "function", "function": {
+        "name": "get_total", "description": get_total.__doc__,
+        "parameters": {"type": "object", "properties": {"month": _MONTH, "currency": _CCY, "scope": _SCOPE}}}},
+    {"type": "function", "function": {
+        "name": "compare_periods", "description": compare_periods.__doc__,
+        "parameters": {"type": "object", "required": ["from_month"], "properties": {
+            "from_month": {"type": "string", "description": "Start month, YYYY-MM."},
+            "to_month": _MONTH, "scope": _SCOPE, "currency": _CCY}}}},
+    {"type": "function", "function": {
+        "name": "get_positions", "description": get_positions.__doc__,
+        "parameters": {"type": "object", "properties": {
+            "month": _MONTH, "account": {"type": "string"}, "asset": {"type": "string"}}}}},
+    {"type": "function", "function": {
+        "name": "get_price", "description": get_price.__doc__,
+        "parameters": {"type": "object", "required": ["instrument"], "properties": {
+            "instrument": {"type": "string"}, "month": _MONTH}}}},
+    {"type": "function", "function": {
+        "name": "get_income", "description": get_income.__doc__,
+        "parameters": {"type": "object", "properties": {"account": {"type": "string"}}}}},
+]
+
+
+def call_tool(conn: sqlite3.Connection, name: str, args: dict | None = None) -> dict:
+    fn = TOOLS.get(name)
+    if fn is None:
+        return {"error": f"Unknown tool {name!r}. Tools: {', '.join(TOOLS)}."}
+    try:
+        return fn(conn, **(args or {}))
+    except TypeError as e:
+        return {"error": f"Bad arguments for {name}: {e}"}

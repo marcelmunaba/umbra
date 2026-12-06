@@ -1,0 +1,22 @@
+# Never commit real portfolio data
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+!samples/*.xlsx
+!samples/*.csv
+*.db
+*.db-journal
+mapping.yaml
+!samples/*mapping.yaml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+
+.DS_Store

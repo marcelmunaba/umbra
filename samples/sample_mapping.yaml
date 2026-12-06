@@ -1,0 +1,145 @@
+# Mapping for samples/sample_tracker.xlsx (synthetic data).
+#
+# Each source is one block of cells that feeds one canonical table:
+#   snapshots  month x account value (required)
+#   positions  month x asset value (optional)
+#   prices     month x instrument price (optional)
+#   fx_rates   month x currency pair rate (optional)
+#   income     income streams (optional)
+#
+# Locating a block:
+#   header: {row: 6}                      fixed header row
+#   header: {find: "Date", in: "N:P"}     first row whose cells in N:P contain "Date"
+#   header: {find: "Date", occurrence: 2} the second such row (for stacked yearly blocks)
+# Columns are column letters (B) or header text inside the block ("Kontostand").
+# Header text that looks like a column letter (e.g. "ID") goes in `header:` instead:
+#   some_label: {header: "ID", account: ...}
+# Columns you don't list ("+/-", "Total") are ignored.
+
+base_currency: EUR
+
+checks:
+  # The latest total must match this cell, or the import stops.
+  - {sheet: Overview, cell: B8, month: latest, tolerance: 0.01}
+
+sources:
+  # --- Local sheet: 2024 block, header on row 6, three blocks side by side
+  - name: Harbor 2024
+    sheet: Local
+    target: snapshots
+    header: {row: 6, in: "A:H"}
+    month_column: A
+    defaults: {group: Cash (local), currency: USD}
+    columns:
+      B: {account: Harbor Savings}
+      D: {account: Harbor Flex}
+      # F is "Total" of B and D: leave it out or it is counted twice
+
+  - name: Ridge cash 2024
+    sheet: Local
+    target: snapshots
+    header: {find: "Date", in: "J:L", occurrence: 1}
+    month_column: Date
+    columns:
+      Value: {account: Ridge Cash, group: Cash (local), currency: USD}
+
+  - name: Family deposit 2024
+    sheet: Local
+    target: snapshots
+    header: {find: "Date", in: "N:P", occurrence: 1}
+    month_column: Date
+    share: 0.5            # shared with family: count half
+    columns:
+      Value: {account: Family Deposit, group: Shared, currency: USD}
+
+  # --- Local sheet: 2025 block, stacked below with an extra account
+  - name: Harbor 2025
+    sheet: Local
+    target: snapshots
+    header: {row: 20, in: "A:H"}
+    month_column: A
+    defaults: {group: Cash (local), currency: USD}
+    columns:
+      B: {account: Harbor Savings}
+      D: {account: Harbor Flex}
+      F: {account: Harbor Bonds, group: Bonds}
+
+  - name: Ridge cash 2025
+    sheet: Local
+    target: snapshots
+    header: {find: "Date", in: "J:L", occurrence: 2}
+    month_column: Date
+    columns:
+      Value: {account: Ridge Cash, group: Cash (local), currency: USD}
+
+  - name: Family deposit 2025
+    sheet: Local
+    target: snapshots
+    header: {find: "Date", in: "N:P", occurrence: 2}
+    month_column: Date
+    share: 0.5
+    columns:
+      Value: {account: Family Deposit, group: Shared, currency: USD}
+
+  # --- Abroad sheet: German headers, months written as text ("Mai-24")
+  - name: Kiel Tagesgeld
+    sheet: Abroad
+    target: snapshots
+    header: {find: "Datum"}
+    month_column: Datum
+    columns:
+      Kontostand: {account: Kiel Tagesgeld, group: Cash (EUR), currency: EUR}
+
+  # --- Brokerage: per-asset values, and the Total as the account's snapshot
+  - name: Ridge brokerage total
+    sheet: Brokerage
+    target: snapshots
+    header: {row: 3}
+    month_column: Month
+    columns:
+      Total: {account: Ridge Brokerage, group: Stocks, currency: USD}
+
+  - name: Ridge brokerage positions
+    sheet: Brokerage
+    target: positions
+    header: {row: 3}
+    month_column: Month
+    defaults: {account: Ridge Brokerage, currency: USD}
+    columns:
+      ACME: {asset: ACME}
+      BOLT: {asset: BOLT}
+
+  # --- Prices: only the cached month-end columns; the "Live" column is left out
+  - name: Month-end prices
+    sheet: Prices
+    target: prices
+    header: {row: 11}
+    month_column: A
+    columns:
+      ACME: {instrument: ACME, currency: USD}
+      BOLT: {instrument: BOLT, currency: USD}
+      World ETF: {instrument: World ETF, currency: EUR}
+
+  # --- FX: one direction is enough; the other is derived
+  - name: USD to EUR
+    sheet: FX
+    target: fx_rates
+    header: {row: 3}
+    month_column: Date
+    columns:
+      USD/EUR: {from: USD, to: EUR}
+
+  # --- Income: two lists side by side on one header row
+  - name: EUR income
+    sheet: Income
+    target: income
+    header: {row: 3, in: "A:F"}
+    fields: {name: Asset, annual_amount: Annual Income BT, account: Account}
+    defaults: {currency: EUR}
+
+  - name: USD income
+    sheet: Income
+    target: income
+    header: {row: 3, in: "G:L"}
+    fields: {name: Asset, annual_amount: Annual Income BT, account: Account}
+    defaults: {currency: USD}
