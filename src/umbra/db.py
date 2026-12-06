@@ -80,15 +80,16 @@ def default_db_path() -> Path:
     return data_dir() / "portfolio.db"
 
 
-def connect(path: str | os.PathLike | None = None, *, read_only: bool = False) -> sqlite3.Connection:
+def connect(path: str | os.PathLike | None = None, *, read_only: bool = False,
+            any_thread: bool = False) -> sqlite3.Connection:
     p = Path(path) if path else default_db_path()
     if read_only:
         if not p.exists():
             raise FileNotFoundError(f"No database at {p}. Run 'umbra import' first.")
-        conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True, check_same_thread=not any_thread)
     else:
         p.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(p)
+        conn = sqlite3.connect(p, check_same_thread=not any_thread)
         conn.executescript(SCHEMA)
     conn.row_factory = sqlite3.Row
     return conn

@@ -351,6 +351,14 @@ def cmd_init(a: argparse.Namespace) -> int:
     return 0 if trial.ok else 1
 
 
+def cmd_serve(a: argparse.Namespace) -> int:
+    from .server import serve
+
+    serve(port=a.port, db_path=Path(a.db) if a.db else None, mapping=Path(a.mapping) if a.mapping else None,
+          model=a.model, open_browser=not a.no_browser)
+    return 0
+
+
 def cmd_sample(a: argparse.Namespace) -> int:
     from .samples import build_long_sample, build_sample, build_single_total_sample
 
@@ -413,6 +421,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--yes", "-y", action="store_true", help="don't ask; take the defaults")
     p.add_argument("--model", help="Ollama model for --classify llm")
     p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("serve", help="open the dashboard and chat in your browser (local only)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--mapping", "-m", help="mapping used by the Re-import button (default: the one last imported)")
+    p.add_argument("--model", help="Ollama model (default: config.yaml or first installed)")
+    p.add_argument("--no-browser", action="store_true", help="don't open a browser window")
+    p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("sample", help="write the three synthetic sample workbooks")
     p.add_argument("folder", nargs="?", default="samples")

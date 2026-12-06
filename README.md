@@ -50,6 +50,14 @@ Review the draft; `samples/sample_mapping.yaml` documents every option.
 
 Import a file that was last saved by Excel, so formulas have their calculated values. Your workbook, mapping and database stay out of git: `.gitignore` excludes spreadsheets outside `samples/`, `*.db` and `mapping.yaml`.
 
+### Dashboard and chat in your browser (optional)
+
+```bash
+uv run umbra serve
+```
+
+This opens `http://localhost:8765` with your total, the change since last month and this year, net worth over time, allocation by group, currency exposure, an accounts table, and the chat beside it. Click a bar or an account to ask about it. **Re-import** reads the workbook again. The page is served only to this computer and loads nothing from the internet; everything it can do, the CLI can do too.
+
 ### Exchange rates
 
 Rates are optional. Without them, umbra answers in each account's own currency and says so when a conversion isn't possible. To add rates, umbra looks in this order, and each step only fills months still missing:

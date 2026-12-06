@@ -174,3 +174,11 @@ def test_total_breakdown_by_group_adds_up(conn):
     res = get_total(conn, by="group")
     assert abs(sum(g["value"] for g in res["breakdown"]) - res["total"]) < 0.05
     assert abs(sum(g["share_pct"] for g in res["breakdown"]) - 100) < 0.5
+
+
+def test_dashboard_matches_the_tools(conn):
+    from umbra.server import dashboard
+
+    d = dashboard(conn)
+    assert d["latest"] == LAST and abs(d["total"] - total_eur(LAST)) < 0.05
+    assert abs(sum(g["value"] for g in d["groups"]) - d["total"]) < 0.05

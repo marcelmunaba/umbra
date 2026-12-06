@@ -523,6 +523,8 @@ def import_workbook(workbook: str | Path, mapping: dict, conn: sqlite3.Connectio
     meta = {
         "base_currency": mapping["base_currency"],
         "workbook": str(Path(workbook).name),
+        "workbook_path": str(Path(workbook).expanduser().resolve()),
+        "mapping_dir": str(mapping.get("dir", "")),
         "imported_at": dt.datetime.now().isoformat(timespec="seconds"),
         "first_month": months[0],
         "latest_month": months[-1],

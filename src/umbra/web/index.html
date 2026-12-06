@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>umbra</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='r' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23E8EEFF'/%3E%3Cstop offset='1' stop-color='%237F9BFF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%23000'/%3E%3Ccircle cx='32' cy='32' r='15' fill='url(%23r)'/%3E%3Ccircle cx='33.4' cy='31' r='13.6' fill='%23000'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #07080b; --panel: #0f1116; --panel2: #151821; --line: #232734; --text: #e6e9f2;
+    --muted: #8b92a6; --accent: #8fa8ff; --accent2: #c9d5ff; --up: #5fd39a; --down: #ff7b7b;
+    --warn: #f2c46d; --radius: 14px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  header { display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: .02em; }
+  .meta { color: var(--muted); font-size: 12.5px; }
+  .spacer { flex: 1; }
+  .btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 6px 12px; }
+  .btn:hover { border-color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  select.btn { appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 18px; padding: 18px 22px; height: calc(100% - 61px); }
+  .dash { overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+  .card h2 { margin: 0 0 12px; font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .kpi .label { color: var(--muted); font-size: 12.5px; }
+  .kpi .value { font-size: 26px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi .sub { font-size: 12.5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: 220px; }
+  .tip { position: absolute; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap; display: none; }
+  .bars .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name num" "track track"; align-items: center; gap: 4px 10px; padding: 6px 6px; border-radius: 8px; cursor: pointer; }
+  .bars .name { grid-area: name; } .bars .num { grid-area: num; } .bars .track { grid-area: track; }
+  .bars .row:hover { background: var(--panel2); }
+  .bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bars .track { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+  .bars .fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .bars .num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tbody tr { cursor: pointer; } tbody tr:hover td { background: var(--panel2); }
+  td.muted { color: var(--muted); }
+  .warn { border-color: #4a3d1f; background: #17130a; color: var(--warn); }
+  .warn ul { margin: 0; padding-left: 18px; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+
+  .chat { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); min-height: 0; }
+  .chat-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .chat-head .title { font-weight: 600; }
+  .log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 92%; padding: 9px 12px; border-radius: 12px; }
+  .msg.user { align-self: flex-end; background: #1d2440; border: 1px solid #2c3870; }
+  .msg.bot { align-self: flex-start; background: var(--panel2); border: 1px solid var(--line); }
+  .msg.bot p { margin: 0 0 8px; } .msg.bot p:last-child { margin-bottom: 0; }
+  .msg.bot ul, .msg.bot ol { margin: 4px 0 8px; padding-left: 20px; }
+  .msg.err { color: var(--down); }
+  .tool { font-size: 11.5px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; margin-bottom: 6px; }
+  .cursor::after { content: "▍"; color: var(--accent); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .starters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
+  .chip { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; color: var(--muted); }
+  .chip:hover { color: var(--text); border-color: var(--accent); }
+  form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+  textarea { flex: 1; resize: none; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font: inherit; height: 42px; max-height: 140px; }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .send { background: var(--accent); color: #0a0c14; border: 0; border-radius: 10px; padding: 0 16px; font-weight: 600; }
+  .note { font-size: 11.5px; color: var(--muted); padding: 0 14px 10px; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); max-width: 640px; }
+  dialog pre { white-space: pre-wrap; font-size: 12.5px; max-height: 50vh; overflow: auto; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } .chat { height: 600px; } .two, .kpis { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8EEFF"/><stop offset="1" stop-color="#7F9BFF"/></linearGradient></defs><circle cx="32" cy="32" r="15" fill="url(#r)"/><circle cx="33.4" cy="31" r="13.6" fill="#07080b"/></svg>
+    umbra
+  </div>
+  <div class="meta" id="meta"></div>
+  <div class="spacer"></div>
+  <button class="btn" id="reimport" title="Read the workbook again">Re-import</button>
+</header>
+<main>
+  <section class="dash" id="dash"><div class="empty">Loading…</div></section>
+  <section class="chat">
+    <div class="chat-head">
+      <span class="title">Ask umbra</span>
+      <span class="spacer"></span>
+      <select class="btn" id="model" title="Ollama model"></select>
+      <button class="btn" id="reset" title="Start a new conversation">New chat</button>
+    </div>
+    <div class="log" id="log"></div>
+    <div class="starters" id="starters"></div>
+    <form id="form">
+      <textarea id="q" placeholder="Ask about your portfolio…" rows="1"></textarea>
+      <button class="send" id="send">Ask</button>
+    </form>
+    <div class="note">Runs on your computer with a local model. General analysis, not financial advice.</div>
+  </section>
+</main>
+<dialog id="dlg"><h3 id="dlg-title"></h3><pre id="dlg-body"></pre><form method="dialog"><button class="btn">Close</button></form></dialog>
+
+<script>
+const H = { "Content-Type": "application/json", "X-Umbra": "1" };
+const $ = (id) => document.getElementById(id);
+let D = null, busy = false;
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = (v, ccy, digits = 0) => v == null ? "—" : new Intl.NumberFormat(undefined, { style: "currency", currency: ccy || D.base, maximumFractionDigits: digits, minimumFractionDigits: digits }).format(v);
+const signed = (v, ccy) => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v), ccy);
+const pct = (v) => v == null ? "" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+const monthName = (m) => new Date(m + "-01T00:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
+
+async function load() {
+  const r = await fetch("/api/dashboard");
+  D = await r.json();
+  render();
+}
+
+function render() {
+  const dash = $("dash");
+  if (D.empty) {
+    dash.innerHTML = `<div class="card empty">No data yet. Run <code>umbra init &lt;workbook&gt;</code> and <code>umbra import &lt;workbook&gt;</code>, then reload.<br>${esc(D.error || "")}</div>`;
+    $("reimport").disabled = true;
+    return;
+  }
+  $("meta").textContent = `${D.workbook || ""} · ${monthName(D.first)} – ${monthName(D.latest)} · imported ${D.imported_at ? new Date(D.imported_at).toLocaleString() : "?"}`;
+  $("reimport").disabled = !D.can_reimport;
+  const mc = D.month_change, ytd = D.ytd;
+  dash.innerHTML = `
+    <div class="kpis">
+      <div class="card kpi"><div class="label">Total · ${monthName(D.latest)}</div><div class="value">${money(D.total)}</div><div class="sub muted">${D.accounts.length} accounts</div></div>
+      <div class="card kpi"><div class="label">Since ${mc ? monthName(mc.from) : "last month"}</div><div class="value ${cls(mc?.value)}">${mc ? signed(mc.value) : "—"}</div><div class="sub ${cls(mc?.value)}">${mc ? pct(mc.pct) : ""}</div></div>
+      <div class="card kpi"><div class="label">Year to date${ytd ? " · from " + monthName(ytd.from) : ""}</div><div class="value ${cls(ytd?.value)}">${ytd ? signed(ytd.value) : "—"}</div><div class="sub ${cls(ytd?.value)}">${ytd ? pct(ytd.pct) : ""}</div></div>
+    </div>
+    ${D.warnings.length ? `<div class="card warn"><ul>${D.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+    <div class="card"><h2>Net worth (${esc(D.base)})</h2><div class="chart" id="line"><div class="tip" id="tip"></div></div></div>
+    <div class="two">
+      <div class="card"><h2>Allocation by group</h2><div class="bars" id="groups"></div></div>
+      <div class="card"><h2>Currency exposure</h2><div class="bars" id="ccys"></div></div>
+    </div>
+    <div class="card"><h2>Accounts · ${monthName(D.latest)}</h2>
+      <table><thead><tr><th>Account</th><th>Group</th><th>Own currency</th><th>${esc(D.base)}</th><th>Month change</th></tr></thead>
+      <tbody>${D.accounts.map((a) => `<tr data-q="How has ${esc(a.account)} changed over the last 12 months, and what stands out?">
+        <td>${esc(a.account)}</td><td class="muted">${esc(a.group)}</td>
+        <td class="muted">${a.currency === D.base ? "" : money(a.native, a.currency)}</td>
+        <td>${money(a.value)}</td><td class="${cls(a.change)}">${a.change == null ? "—" : signed(a.change)}</td></tr>`).join("")}</tbody></table>
+    </div>`;
+  bars($("groups"), D.groups.map((g) => ({ name: g.name, pct: g.pct, right: `${money(g.value)} · ${g.pct}%`, q: `Tell me about my ${g.name} holdings and whether that share looks reasonable.` })));
+  bars($("ccys"), D.currencies.map((c) => ({ name: c.currency, pct: c.pct, right: `${money(c.value)} · ${c.pct}%`, q: `How exposed am I to ${c.currency}, and what does that mean for me?` })));
+  line($("line"), D.history);
+  dash.querySelectorAll("tbody tr").forEach((tr) => tr.onclick = () => ask(tr.dataset.q));
+}
+
+function bars(el, rows) {
+  const max = Math.max(...rows.map((r) => r.pct), 1);
+  el.innerHTML = rows.map((r, i) => `<div class="row" data-i="${i}" title="Ask about this"><span class="name">${esc(r.name)}</span><span class="track"><span class="fill" style="display:block;width:${(r.pct / max) * 100}%"></span></span><span class="num">${r.right}</span></div>`).join("");
+  el.querySelectorAll(".row").forEach((row) => row.onclick = () => ask(rows[+row.dataset.i].q));
+}
+
+function line(el, pts) {
+  const W = 800, Hh = 220, L = 64, R = 12, T = 12, B = 26;
+  const vals = pts.map((p) => p.total).filter((v) => v != null);
+  if (!vals.length) { el.insertAdjacentHTML("beforeend", `<div class="empty">No totals to chart.</div>`); return; }
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.08 || hi * 0.05 || 1; lo -= pad; hi += pad;
+  const x = (i) => L + (i / Math.max(pts.length - 1, 1)) * (W - L - R);
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (Hh - T - B);
+  let path = "", area = "", seg = [], dots = "";
+  const flush = () => {
+    if (seg.length === 1) dots += `<circle cx="${seg[0][0]}" cy="${seg[0][1]}" r="4" fill="#a9bcff"/>`;
+    else if (seg.length) {
+      path += "M" + seg.map(([a, b]) => `${a},${b}`).join("L");
+      area += `M${seg[0][0]},${Hh - B}L` + seg.map(([a, b]) => `${a},${b}`).join("L") + `L${seg[seg.length - 1][0]},${Hh - B}Z`;
+    }
+    seg = [];
+  };
+  pts.forEach((p, i) => p.total == null ? flush() : seg.push([x(i).toFixed(1), y(p.total).toFixed(1)]));
+  flush();
+  const ticks = [0, 0.5, 1].map((f) => lo + (hi - lo) * f);
+  const step = Math.ceil(pts.length / 8);
+  const labels = pts.map((p, i) => i % step === 0 || i === pts.length - 1 ? `<text x="${x(i)}" y="${Hh - 6}" text-anchor="middle">${monthName(p.month)}</text>` : "").join("");
+  el.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">
+    <defs><linearGradient id="fillg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fa8ff" stop-opacity=".28"/><stop offset="1" stop-color="#8fa8ff" stop-opacity="0"/></linearGradient></defs>
+    <g fill="#8b92a6" font-size="11">${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="#232734"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${money(t)}</text>`).join("")}${labels}</g>
+    <path d="${area}" fill="url(#fillg)"/><path d="${path}" fill="none" stroke="#a9bcff" stroke-width="2" vector-effect="non-scaling-stroke"/>${dots}
+    <circle id="dot" r="4" fill="#e8eeff" style="display:none"/>
+    <rect x="${L}" y="0" width="${W - L - R}" height="${Hh}" fill="transparent" id="hit"/></svg>`);
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), dot = el.querySelector("#dot");
+  el.querySelector("#hit").onmousemove = (e) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.round(((e.clientX - r.left) / r.width * W - L) / (W - L - R) * (pts.length - 1));
+    const p = pts[Math.max(0, Math.min(pts.length - 1, i))];
+    if (!p) return;
+    tip.style.display = "block";
+    tip.innerHTML = `${monthName(p.month)}<br><b>${p.total == null ? "no total (missing rate)" : money(p.total, null, 2)}</b>`;
+    const px = x(pts.indexOf(p)) / W * r.width;
+    tip.style.left = Math.min(px + 12, r.width - 150) + "px"; tip.style.top = "10px";
+    if (p.total != null) { dot.setAttribute("cx", x(pts.indexOf(p))); dot.setAttribute("cy", y(p.total)); dot.style.display = ""; }
+  };
+  el.querySelector("#hit").onmouseleave = () => { tip.style.display = "none"; dot.style.display = "none"; };
+}
+
+// ---------------------------------------------------------------- chat
+function md(text) {
+  // Small, safe markdown: escape first, then bold, italics, code, lists, paragraphs.
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|\W)\*(?!\s)(.+?)\*(?!\w)/g, "$1<i>$2</i>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  const out = []; let list = null;
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    const ul = line.match(/^\s*[*\-•]\s+(.*)/), ol = line.match(/^\s*\d+[.)]\s+(.*)/);
+    if (ul || ol) {
+      const tag = ul ? "ul" : "ol";
+      if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; }
+      out.push(`<li>${inline((ul || ol)[1])}</li>`);
+      continue;
+    }
+    if (list) { out.push(`</${list}>`); list = null; }
+    if (line.trim()) out.push(`<p>${inline(line.replace(/^#+\s*/, ""))}</p>`);
+  }
+  if (list) out.push(`</${list}>`);
+  return out.join("");
+}
+
+function bubble(kind, html) {
+  const div = document.createElement("div");
+  div.className = "msg " + kind;
+  div.innerHTML = html;
+  $("log").appendChild(div);
+  $("log").scrollTop = $("log").scrollHeight;
+  return div;
+}
+
+async function ask(question) {
+  question = (question || "").trim();
+  if (!question || busy) return;
+  busy = true; $("send").disabled = true; $("starters").style.display = "none";
+  bubble("user", esc(question));
+  const bot = bubble("bot cursor", "");
+  const tools = document.createElement("div"), body = document.createElement("div");
+  bot.append(tools, body);
+  let text = "";
+  try {
+    const r = await fetch("/api/chat", { method: "POST", headers: H, body: JSON.stringify({ question }) });
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const ev = JSON.parse(buf.slice(0, nl)); buf = buf.slice(nl + 1);
+        if (ev.type === "token") { text += ev.text; body.innerHTML = md(text); }
+        else if (ev.type === "tool") tools.insertAdjacentHTML("beforeend", `<div class="tool">· ${esc(ev.text)}</div>`);
+        else if (ev.type === "error") { bot.classList.add("err"); body.textContent = ev.text; }
+        $("log").scrollTop = $("log").scrollHeight;
+      }
+    }
+    if (!text && !bot.classList.contains("err")) body.innerHTML = `<p class="muted">(no answer)</p>`;
+  } catch (e) {
+    bot.classList.add("err"); body.textContent = "Lost the connection to umbra: " + e.message;
+  }
+  bot.classList.remove("cursor");
+  busy = false; $("send").disabled = false; $("q").focus();
+}
+
+const STARTERS = ["What do you think about my allocation?", "How did my portfolio do this year?",
+  "Which accounts grew the most over the last 6 months?", "How much of my money is in each currency?"];
+$("starters").innerHTML = STARTERS.map((s) => `<button class="chip">${esc(s)}</button>`).join("");
+$("starters").querySelectorAll(".chip").forEach((b) => b.onclick = () => ask(b.textContent));
+
+$("form").onsubmit = (e) => { e.preventDefault(); const q = $("q").value; $("q").value = ""; ask(q); };
+$("q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } };
+$("reset").onclick = async () => {
+  if (busy) return;
+  await fetch("/api/reset", { method: "POST", headers: H, body: "{}" });
+  $("log").innerHTML = ""; $("starters").style.display = "";
+};
+$("reimport").onclick = async () => {
+  const b = $("reimport"); b.disabled = true; b.textContent = "Importing…";
+  const res = await (await fetch("/api/import", { method: "POST", headers: H, body: "{}" })).json();
+  b.textContent = "Re-import"; b.disabled = false;
+  $("dlg-title").textContent = res.ok ? "Imported" : "Import stopped";
+  $("dlg-body").textContent = res.lines.join("\n");
+  $("dlg").showModal();
+  if (res.ok) load();
+};
+async function models() {
+  const r = await (await fetch("/api/models")).json();
+  const sel = $("model");
+  if (!r.models.length) { sel.innerHTML = `<option>Ollama not running</option>`; sel.disabled = true; sel.title = r.error || ""; return; }
+  sel.innerHTML = r.models.map((m) => `<option ${m === r.current || m === r.current + ":latest" ? "selected" : ""}>${esc(m)}</option>`).join("");
+  sel.onchange = () => fetch("/api/model", { method: "POST", headers: H, body: JSON.stringify({ model: sel.value }) });
+}
+load(); models();
+</script>
+</body>
+</html>
