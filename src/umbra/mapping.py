@@ -118,6 +118,11 @@ def _validate_source(i: int, src: Any) -> dict:
             missing = [k for k in _WIDE_REQUIRED[target] if not attrs.get(k)]
             if missing:
                 raise _err(where, f"column {ref!r} is missing {', '.join(missing)}")
+            if "months" in attrs:
+                ms = [parse_month(x) for x in (attrs["months"] or [])]
+                if not ms or None in ms:
+                    raise _err(where, f"column {ref!r}: 'months' must be a list of months like 2025-03")
+                attrs["months"] = set(ms)
             for bound in ("from_month", "to_month"):
                 if bound in attrs:
                     m = parse_month(attrs[bound])

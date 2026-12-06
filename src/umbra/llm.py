@@ -92,15 +92,24 @@ class Ollama:
         return installed[0]
 
     def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
-             on_token: Callable[[str], None] | None = None) -> dict:
+             on_token: Callable[[str], None] | None = None, format: dict | None = None,
+             options: dict | None = None) -> dict:
         """One assistant message. With on_token, the reply is streamed and each piece of
-        text is passed to on_token as it arrives; tool calls are collected along the way."""
+        text is passed to on_token as it arrives; tool calls are collected along the way.
+        `format` is a JSON schema the reply must follow; `options` override model options."""
         body = {"model": model, "messages": messages, "stream": on_token is not None,
-                "options": {"temperature": self.cfg.temperature}, "think": self.cfg.think}
+                "options": {"temperature": self.cfg.temperature, **(options or {})}, "think": self.cfg.think}
         if tools:
             body["tools"] = tools
+        if format:
+            body["format"] = format
         if on_token is None:
-            return self._post("/api/chat", body).get("message", {})
+            res = self._post("/api/chat", body)
+            msg = res.get("message", {})
+            if "num_ctx" in (options or {}) and res.get("prompt_eval_count", 0) >= options["num_ctx"] - 16:
+                raise LLMError(f"The prompt filled the model's whole context window ({options['num_ctx']} "
+                               "tokens), so part of it was cut off.")
+            return msg
 
         req = urllib.request.Request(self.cfg.host + "/api/chat", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})

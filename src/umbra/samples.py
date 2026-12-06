@@ -210,4 +210,110 @@ def build_sample(path: str | Path) -> Path:
     return path
 
 
-__all__ = ["build_sample", "truth", "total_eur", "usd_eur", "MONTHS", "FIRST", "LAST", "add_months"]
+# --------------------------------------------------------------------------- two more layouts
+# Used to test `umbra init` on trackers unlike the main sample.
+
+def _save_with_values(wb, path: Path, values: dict) -> None:
+    """openpyxl writes formulas without results; add them, as Excel would after a recalculation."""
+    import re
+    import zipfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    names = {ws.title: i for i, ws in enumerate(wb.worksheets, 1)}
+    with zipfile.ZipFile(path) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+    for sheet, i in names.items():
+        key = f"xl/worksheets/sheet{i}.xml"
+        xml = files[key].decode()
+        for (sh, coord), v in values.items():
+            if sh == sheet:
+                xml = re.sub(rf'(<c r="{coord}"[^>]*>(?:<f>[^<]*</f>))<v ?/>', rf"\g<1><v>{v!r}</v>", xml)
+        files[key] = xml.encode()
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, data in files.items():
+            z.writestr(n, data)
+
+
+SINGLE_MONTHS = month_span("2025-01", "2025-12")
+
+
+def single_total_truth(month: str) -> dict:
+    i = SINGLE_MONTHS.index(month)
+    giro = 1200.0 + 40 * i
+    tages = 1250.0 if month == "2025-04" else 5000.0 + 25 * i
+    broker_usd = 3000.0 + 60 * i
+    usd_eur_ = round(0.92 - 0.004 * i, 4)
+    joint = 8000.0 + 100 * i
+    total = giro + tages + broker_usd * usd_eur_ + 0.5 * joint
+    return {"giro": giro, "tages": tages, "broker_usd": broker_usd, "usd_eur": usd_eur_, "joint": joint,
+            "total": round(total, 2)}
+
+
+def build_single_total_sample(path: str | Path) -> Path:
+    """One summary total over account sheets, with a sub-total, a USD account converted by a
+    rate, a half-owned account (0.5*...) and a typed-in formula (=1000+250)."""
+    path = Path(path)
+    wb = openpyxl.Workbook()
+    su = wb.active
+    su.title = "Summary"
+    ac, fx, sh = wb.create_sheet("Accounts"), wb.create_sheet("FX"), wb.create_sheet("Shared")
+    su["A1"] = "Net worth"
+    su["A3"], su["B3"] = "Month", "Total (EUR)"
+    ac["A3"], ac["B3"], ac["C3"], ac["D3"], ac["E3"] = "Month", "Girokonto", "Tagesgeld", "Sub-total", "Broker"
+    fx["A3"], fx["B3"] = "Month", "USD/EUR"
+    sh["AA3"], sh["AB3"] = "Month", "Joint Savings"
+    values = {}
+    for r, m in enumerate(SINGLE_MONTHS, start=4):
+        t = single_total_truth(m)
+        for ws, col in ((su, "A"), (ac, "A"), (fx, "A"), (sh, "AA")):
+            ws[f"{col}{r}"] = _date(m)
+        ac[f"B{r}"] = t["giro"]
+        ac[f"C{r}"] = "=1000+250" if m == "2025-04" else t["tages"]
+        ac[f"D{r}"] = f"=B{r}+C{r}"
+        ac[f"E{r}"] = t["broker_usd"]
+        ac[f"E{r}"].number_format = '"$"#,##0.00'
+        fx[f"B{r}"] = t["usd_eur"]
+        sh[f"AB{r}"] = t["joint"]
+        su[f"B{r}"] = f"=Accounts!D{r}+Accounts!E{r}*FX!B{r}+0.5*Shared!AB{r}"
+        su[f"B{r}"].number_format = "#,##0.00 €"
+        values[("Summary", f"B{r}")] = t["total"]
+        values[("Accounts", f"D{r}")] = t["giro"] + t["tages"]
+        if m == "2025-04":
+            values[("Accounts", f"C{r}")] = t["tages"]
+    _save_with_values(wb, path, values)
+    return path
+
+
+LONG_ACCOUNTS = [("Kasse Nord", "EUR", 2500.0, 50.0), ("Pine Savings", "USD", 4000.0, 80.0),
+                 ("Depot Süd", "EUR", 7000.0, -30.0)]
+
+
+def long_truth(month: str) -> float:
+    i = SINGLE_MONTHS.index(month)
+    rate = round(0.92 - 0.004 * i, 4)
+    return round(sum((v + step * i) * (rate if ccy == "USD" else 1) for _, ccy, v, step in LONG_ACCOUNTS), 2)
+
+
+def build_long_sample(path: str | Path) -> Path:
+    """One row per month and account, with a currency column and a summary total cell."""
+    path = Path(path)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Balances"
+    ws.append(["Month", "Account", "Balance", "Currency"])
+    for i, m in enumerate(SINGLE_MONTHS):
+        for name, ccy, v, step in LONG_ACCOUNTS:
+            ws.append([_date(m), name, v + step * i, ccy])
+    fx = wb.create_sheet("Rates")
+    fx.append(["Month", "USD/EUR"])
+    for i, m in enumerate(SINGLE_MONTHS):
+        fx.append([_date(m), round(0.92 - 0.004 * i, 4)])
+    su = wb.create_sheet("Summary")
+    su["A2"], su["B2"] = "Total (EUR)", long_truth(SINGLE_MONTHS[-1])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path
+
+
+__all__ = ["build_sample", "build_single_total_sample", "build_long_sample", "truth", "total_eur", "usd_eur", "MONTHS", "FIRST", "LAST", "add_months"]

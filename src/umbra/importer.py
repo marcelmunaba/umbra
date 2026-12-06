@@ -229,7 +229,8 @@ def _extract_wide(r: _Reader, src: dict) -> list[dict]:
             # Optional per-column month window, to mirror trackers whose totals
             # only count a column from (or until) a given month.
             if (attrs.get("from_month") and month < attrs["from_month"]) or \
-                    (attrs.get("to_month") and month > attrs["to_month"]):
+                    (attrs.get("to_month") and month > attrs["to_month"]) or \
+                    (attrs.get("months") and month not in attrs["months"]):
                 continue
             val = r.number(row, col)
             if val is None and r.last_was_error and target == "snapshots":

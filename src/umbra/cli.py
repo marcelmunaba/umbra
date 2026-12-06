@@ -1,4 +1,4 @@
-"""Command-line entry point: `umbra import`, `umbra tool`, `umbra describe`, `umbra sample`."""
+"""Command-line entry point: umbra init, import, chat, ask, doctor and helpers."""
 
 from __future__ import annotations
 
@@ -249,11 +249,111 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     return 0 if passed >= 8 else 1
 
 
-def cmd_sample(a: argparse.Namespace) -> int:
-    from .samples import build_sample
+def cmd_init(a: argparse.Namespace) -> int:
+    import time
 
-    p = build_sample(Path(a.folder) / "sample_tracker.xlsx")
-    print(f"Wrote {p}")
+    from . import draft as dr
+    from .scan import scan
+
+    wb_path = Path(a.workbook).expanduser()
+    if not wb_path.exists():
+        print(f"No such file: {wb_path}", file=sys.stderr)
+        return 2
+    ask = sys.stdin.isatty() and not a.yes
+    t0 = time.time()
+    print(f"Reading {wb_path.name} …", flush=True)
+    scanned = scan(wb_path)
+    try:
+        d = dr.build(wb_path, base=a.base, total=a.total, scanned=scanned)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
+
+    # Which number is the total? Ask when the workbook has more than one candidate.
+    if d.total_options and not a.total and len(d.total_options) > 1 and ask:
+        opts = d.total_options[:4]
+        print("\nWhich of these is the total you track? (umbra counts what feeds it)")
+        for i, o in enumerate(opts, 1):
+            print(f"  {i}. {o}")
+        pick = input("Number [1]: ").strip() or "1"
+        if pick.isdigit() and 1 <= int(pick) <= len(opts) and pick != "1":
+            o = opts[int(pick) - 1]
+            d = dr.build(wb_path, base=a.base, total=f"{o.sheet}!{o.column}", scanned=scanned)
+
+    if a.classify == "llm":
+        from .llm import LLMError, Ollama, load_config
+
+        cfg = load_config()
+        if a.model:
+            cfg.model = a.model
+        try:
+            client = Ollama(cfg)
+            model = client.resolve_model()
+            print(f"Asking {model} to name the {len({s.account for s in d.slots})} accounts …", flush=True)
+            trial = dr.relabel_and_try(d, client, model, log=lambda m: print(f"  {m}"))
+        except LLMError as e:
+            print(f"{e}\nFalling back to header-based labels (--classify none).", file=sys.stderr)
+            trial = dr.try_import(d)
+    else:
+        trial = dr.try_import(d)
+
+    print(f"\nDrafted in {time.time() - t0:.0f}s. Base currency {d.base}; labels: {d.classify}.")
+    for n in d.notes:
+        print(f"  note: {n}")
+    accounts: dict = {}
+    for s in d.slots:
+        e = accounts.setdefault((s.account, s.currency), [s.group, s.months[0], s.months[-1], 0])
+        e[1], e[2], e[3] = min(e[1], s.months[0]), max(e[2], s.months[-1]), e[3] + 1
+    print(f"\n{len(accounts)} accounts:")
+    for (acct, ccy), (group, first, last, n) in sorted(accounts.items(), key=lambda x: (x[1][0], x[0])):
+        print(f"  {acct[:44]:44} {ccy}  {group[:18]:18} {first}..{last}")
+
+    if not trial.ok:
+        print("\nThe draft does not import yet:", file=sys.stderr)
+        for p_ in trial.problems[:10]:
+            print(f"  {p_}", file=sys.stderr)
+    else:
+        print(f"\nTrial import: {trial.summary}")
+        if trial.months_checked:
+            same = trial.months_checked - len(trial.mismatches)
+            print(f"Matches the workbook's total in {same} of {trial.months_checked} months"
+                  + (f" ({trial.unconvertible} more had no exchange rate)" if trial.unconvertible else "") + ".")
+            for x in trial.mismatches[:6]:
+                print(f"  differs {x}")
+            if len(trial.mismatches) > 6:
+                print(f"  … and {len(trial.mismatches) - 6} more")
+            if trial.mismatches:
+                print("  Differences can come from the workbook itself (e.g. a rate cell pointing at the wrong "
+                      "month); compare a few by hand.")
+        elif d.check:
+            print(f"The latest total matches '{d.check['sheet']}'!{d.check['cell']}; added as a check.")
+        else:
+            print("No total in the workbook to compare with: check a few accounts by hand.")
+
+    out = Path(a.out).expanduser() if a.out else dbmod.data_dir() / "mapping.yaml"
+    if out.exists() and not a.force:
+        out = out.with_name("mapping.draft.yaml")
+    if ask and input(f"\nWrite the mapping to {out}? [Y/n] ").strip().lower() in ("n", "no"):
+        print("Nothing written.")
+        return 1
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(dr.to_yaml(d), encoding="utf-8")
+    print(f"Wrote {out}")
+    if out.name == "mapping.draft.yaml":
+        print(f"(your existing mapping.yaml was kept; use --force to replace it)")
+    elif trial.ok:
+        print(f"Next: umbra import \"{wb_path}\"")
+    return 0 if trial.ok else 1
+
+
+def cmd_sample(a: argparse.Namespace) -> int:
+    from .samples import build_long_sample, build_sample, build_single_total_sample
+
+    folder = Path(a.folder)
+    for p in (build_sample(folder / "sample_tracker.xlsx"),
+              build_single_total_sample(folder / "single_total_tracker.xlsx"),
+              build_long_sample(folder / "long_tracker.xlsx")):
+        print(f"Wrote {p}")
     return 0
 
 
@@ -295,7 +395,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--force", action="store_true", help="overwrite an existing file")
     p.set_defaults(func=cmd_rates_template)
 
-    p = sub.add_parser("sample", help="write the synthetic sample workbook")
+    p = sub.add_parser("init", help="draft a mapping.yaml for your workbook")
+    p.add_argument("workbook")
+    p.add_argument("--classify", choices=["none", "llm"], default="none",
+                   help="none: name accounts from headers (default); llm: let the local model name them")
+    p.add_argument("--total", help="the column holding your total, e.g. 'Summary!B' (default: found from formulas)")
+    p.add_argument("--base", help="base currency, e.g. EUR (default: from the total's format)")
+    p.add_argument("--out", help="where to write (default ~/.umbra/mapping.yaml, or mapping.draft.yaml next "
+                                 "to it if that exists)")
+    p.add_argument("--force", action="store_true", help="replace an existing mapping.yaml")
+    p.add_argument("--yes", "-y", action="store_true", help="don't ask; take the defaults")
+    p.add_argument("--model", help="Ollama model for --classify llm")
+    p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("sample", help="write the three synthetic sample workbooks")
     p.add_argument("folder", nargs="?", default="samples")
     p.set_defaults(func=cmd_sample)
 
