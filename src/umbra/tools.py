@@ -220,7 +220,8 @@ def get_total(conn: sqlite3.Connection, month: str | None = None, currency: str 
 @_safe
 def compare_periods(conn: sqlite3.Connection, from_month: str, to_month: str | None = None,
                     scope: str | None = "all", currency: str | None = None) -> dict:
-    """Start, end, change, change % (and annualised % for spans of 12+ months) between two months."""
+    """Start, end, change, change % (and annualised % for spans of 12+ months) between two months,
+    plus the highest and lowest month in between."""
     months = _snapshot_months(conn)
     start = _resolve_month(conn, from_month, months, "snapshot")
     end = _resolve_month(conn, to_month, months, "snapshot")
@@ -239,6 +240,16 @@ def compare_periods(conn: sqlite3.Connection, from_month: str, to_month: str | N
     out = {"from_month": start, "to_month": end, "months": span, "currency": ccy,
            "scope": _scope_label(kind, name), "start": _r(a), "end": _r(b),
            "change": _r(b - a), "change_pct": _r(pct), "annualised_pct": _r(ann)}
+    series = {}
+    for m in (x for x in months if start <= x <= end):
+        try:
+            series[m] = _total(conn, m, ccy, kind, name, used)[0]
+        except ToolError:
+            continue  # a month without a needed rate is left out of the high/low
+    if series:
+        hi, lo = max(series, key=series.get), min(series, key=series.get)
+        out["highest"] = {"month": hi, "total": _r(series[hi])}
+        out["lowest"] = {"month": lo, "total": _r(series[lo])}
     if used:
         out["rates_used"] = _rates_used(used)
     gaps = _gaps(conn, [start, end], kind, name)
