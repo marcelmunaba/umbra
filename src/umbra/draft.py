@@ -21,12 +21,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+from openpyxl.utils import column_index_from_string
 
 from . import db as dbmod
 from .importer import ImportFailed, import_workbook
 from .mapping import validate
 from .months import parse_month
-from .scan import TOTAL, Block, Column, mark_feeds, scan, total_cells, trace, _PAIR
+from .scan import TOTAL, Block, Column, category, mark_feeds, scan, total_cells, trace, _PAIR
 
 CURRENCIES = {"EUR", "USD", "IDR", "GBP", "JPY", "CHF", "SGD", "AUD", "CAD", "NZD", "HKD", "CNY", "INR",
               "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "MYR", "THB", "PHP", "VND", "KRW", "TWD", "BRL",
@@ -49,6 +50,8 @@ class Slot:
     group: str = ""
     currency: str = ""
     part: bool = False                 # one of several holdings summed into one account
+    category: str = ""                 # kind of holding read from the sheet; the group, kept as is
+    split: bool = False                # one of several kinds in a broker block: named "<broker> <kind>"
 
 
 
@@ -167,6 +170,59 @@ def name_slot(s: Slot, base: str, sheet_ccy: str | None = None) -> None:
     s.group = b.sheet
 
 
+def _near_category(wb, cells: list) -> str:
+    """The kind of holding written next to cells outside every block (an "Aktien" list beside a broker)."""
+    for sheet, coord in cells:
+        ws = wb[sheet]
+        m = re.fullmatch(r"([A-Z]+)(\d+)", coord)
+        c, r = column_index_from_string(m.group(1)), int(m.group(2))
+        for rr in range(r, max(r - 4, 0), -1):
+            for cc in range(c, max(c - 4, 0), -1):
+                v = ws.cell(rr, cc).value
+                if isinstance(v, str) and (k := category(v.strip())) and k != "Cash":
+                    return k
+    return ""
+
+
+def _split_by_category(slots: list[Slot], wb) -> None:
+    """A broker block that holds ETFs, cash, a bond and crypto side by side becomes one account per
+    kind ("Trade Republic ETFs", "Trade Republic Cash"), each in its own group. A Total that also adds
+    a list kept elsewhere ("Aktien") becomes the account for that list."""
+    by_block: dict = {}
+    for s in slots:
+        by_block.setdefault(s.block.id, []).append(s)
+    for parts in by_block.values():
+        b = parts[0].block
+        title = _clean(b.title) if b.title else ""
+        for s in parts:
+            if s.col.minus:
+                s.col.category = _near_category(wb, s.col.outside) or "Other"
+        kinds = {s.col.category for s in parts} - {"", "Cash"}
+        if len(kinds) <= 1:
+            # One kind of holding (a crypto wallet, a stock broker), maybe with its cash beside it.
+            k = next(iter(kinds), "")
+            for s in parts:
+                if s.col.category == "Cash" and title and len(parts) > 1:
+                    s.account, s.category, s.group, s.split, s.part = f"{title} Cash", "Cash", "Cash", True, False
+                elif k or s.col.category:
+                    s.category = s.group = k or s.col.category
+            cash = [s for s in parts if s.split]
+            rest = [s for s in parts if not s.split]
+            if cash and len(rest) == 1:
+                rest[0].part = False
+            continue
+        if not title:
+            continue
+        counts: dict = {}
+        for s in parts:
+            counts[s.col.category] = counts.get(s.col.category, 0) + 1
+        for s in parts:
+            k = s.col.category
+            if k:
+                s.account, s.category, s.group, s.split = f"{title} {k}", k, k, True
+            s.part = counts[k] > 1
+
+
 def _share(b: Block) -> float:
     m = SHARE.search(b.title or "")
     if m and SHARED_WORD.search(b.title) and 0 < int(m.group(1)) <= 100:
@@ -202,7 +258,7 @@ def build(workbook: str | Path, *, base: str | None = None, total: str | None = 
         ws = wb[tot[0]]
         raw = total_cells(ws, tot[1], blocks)
         tr = trace(fwb, [(s, c) for s, c, _ in raw])
-        lost = mark_feeds(blocks, tr)
+        lost = mark_feeds(blocks, tr, wb)
         if lost:
             notes.append(f"{len(lost)} input cells are outside every monthly block and are not imported: "
                          + ", ".join(lost[:5]) + (" …" if len(lost) > 5 else ""))
@@ -245,6 +301,8 @@ def build(workbook: str | Path, *, base: str | None = None, total: str | None = 
             s = Slot(f"{b.id}{c.letter}", b, c, months)
             name_slot(s, base, _sheet_currency(wb[b.sheet]))
             slots.append(s)
+
+    _split_by_category(slots, wb)
 
     # Holdings of one broker in different currencies can't be added up: name them apart.
     by_block: dict = {}
@@ -333,6 +391,32 @@ def _source_name(b: Block, what: str = "") -> str:
     return " ".join(x for x in (b.sheet + ":" if title else b.sheet, title, what, span) if x)
 
 
+def _positions(b: Block, slots: list[Slot]) -> dict | None:
+    """Each holding of a broker or wallet block (a stock, an ETF line, a coin) as a position, with the
+    labels written above it (the ETFs inside, the bond's name) as its note."""
+    cols = {}
+    for s in slots:
+        c = s.col
+        head = c.header.strip()
+        if c.minus or not (s.part or s.split) or not head or GENERIC.match(head) or TOTAL.search(head) \
+                or s.category == "Cash" or category(head) == "Cash" or head.upper() in CURRENCIES:
+            continue
+        attrs = {"account": s.account, "asset": head[:40], "currency": s.currency}
+        notes = [n for n in c.notes if n.lower() != head.lower() and not category(n) == category(head) != ""
+                 and n.strip().lower() not in {k.lower() for k in ("Aktien", "Crypto", "Krypto")}]
+        if notes:
+            attrs["note"] = "; ".join(notes)[:200]
+        if s.col.share < 1:
+            attrs["share"] = s.col.share
+        attrs.update(_window(s.months, b.months))
+        cols[c.letter] = attrs
+    if len(cols) < 2 and not any("note" in a for a in cols.values()):
+        return None
+    return {"name": _source_name(b, "holdings"), "sheet": b.sheet, "target": "positions",
+            "header": {"row": b.header_row, "in": b.range}, "month_column": b.month_col,
+            **({"share": _share(b)} if _share(b) < 1 else {}), "columns": cols}
+
+
 def assemble(d: Draft) -> dict:
     sources = []
     by_block: dict[str, list[Slot]] = {}
@@ -345,6 +429,8 @@ def assemble(d: Draft) -> dict:
         cols = {}
         for s in slots:
             attrs = {"account": s.account, "group": s.group, "currency": s.currency}
+            if s.col.minus:
+                attrs["minus"] = list(s.col.minus)
             attrs.update(_window(s.months, b.months))
             cols[s.col.letter] = attrs
         shares = {s.col.share for s in slots}
@@ -362,6 +448,8 @@ def assemble(d: Draft) -> dict:
             src["share"] = share
         src["columns"] = cols
         sources.append(src)
+        if pos := _positions(b, slots):
+            sources.append(pos)
 
     for b in d.long_blocks:
         value = next(c for c in b.columns if c.letter == b.long_fields["value"])
@@ -413,6 +501,10 @@ Each item is one drafted account with the sheet, years and headers it came from.
   The same real account often has slightly different titles in different years: give those the
   exact same name. Never give two drafts with different currencies the same name.
 - group: one short category: Cash, Savings, Bonds, Funds, Stocks, ETFs, Crypto, Gold or Other.
+  If an item has "group_from_sheet", use exactly that group. Otherwise: current accounts, e-money
+  and multi-currency accounts (Wise, Revolut) are Cash; savings accounts, time deposits and money
+  market or savings products are Savings; coin wallets and exchanges (Trezor, Ledger, Coinbase) are
+  Crypto; brokers are Stocks. Use Other only when none of these fits.
 Return every draft exactly once."""
 
 _SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "items": {
@@ -432,6 +524,8 @@ def _draft_accounts(d: Draft) -> dict[str, dict]:
         for h in (s.col.header, s.col.label):
             if h and len(h) <= 40:
                 e["headers"].add(h)
+        if s.category:
+            e["group_from_sheet"] = s.category
     return out
 
 
@@ -465,6 +559,10 @@ def relabel(d: Draft, client, model: str, feedback: str | None = None, num_ctx: 
         if g:
             s.account = str(g.get("account") or s.account).strip()[:80]
             s.group = str(g.get("group") or s.group).strip()[:40]
+        if s.category:   # the sheet itself says what this is: keep that group, and the accounts apart
+            s.group = s.category
+            if s.split and not s.account.lower().endswith(s.category.lower()):
+                s.account = f"{s.account} {s.category}"
     d.classify = "llm"
     return problems
 

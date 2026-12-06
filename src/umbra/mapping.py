@@ -123,6 +123,8 @@ def _validate_source(i: int, src: Any) -> dict:
                 if not ms or None in ms:
                     raise _err(where, f"column {ref!r}: 'months' must be a list of months like 2025-03")
                 attrs["months"] = set(ms)
+            if "minus" in attrs and (not isinstance(attrs["minus"], list) or not attrs["minus"]):
+                raise _err(where, f"column {ref!r}: 'minus' must be a list of columns, e.g. [B, D]")
             for bound in ("from_month", "to_month"):
                 if bound in attrs:
                     m = parse_month(attrs[bound])

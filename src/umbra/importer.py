@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import json
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -222,7 +223,8 @@ def _extract_wide(r: _Reader, src: dict) -> list[dict]:
     cols = []
     for ref, attrs in src["columns"].items():
         col = _resolve_column(r.ws, src, header_row, str(attrs.get("header", ref)))
-        cols.append((col, attrs))
+        minus = [_resolve_column(r.ws, src, header_row, str(m)) for m in attrs.get("minus", ())]
+        cols.append((col, {**attrs, "_minus": minus}))
     out = []
     for row, month in r.data_rows(header_row, month_col):
         for col, attrs in cols:
@@ -233,6 +235,8 @@ def _extract_wide(r: _Reader, src: dict) -> list[dict]:
                     (attrs.get("months") and month not in attrs["months"]):
                 continue
             val = r.number(row, col)
+            if val is not None and attrs["_minus"]:   # a Total less the columns already counted
+                val -= sum(r.number(row, m) or 0.0 for m in attrs["_minus"])
             if val is None and r.last_was_error and target == "snapshots":
                 r.gaps.append({"month": month, "account": attrs["account"],
                                "source": src["name"], "cell": r.where(row, col)})
@@ -529,6 +533,11 @@ def import_workbook(workbook: str | Path, mapping: dict, conn: sqlite3.Connectio
         "first_month": months[0],
         "latest_month": months[-1],
     }
+    notes = {f"{a['account']}|{a['asset']}": str(a["note"]) for src in mapping["sources"]
+             if src["target"] == "positions" and src.get("layout", "wide") == "wide"
+             for a in src["columns"].values() if a.get("note") and a.get("account") and a.get("asset")}
+    if notes:
+        meta["position_notes"] = json.dumps(notes, ensure_ascii=False)
 
     # Write inside a savepoint so failed checks leave the previous import untouched.
     conn.execute("SAVEPOINT umbra_import")

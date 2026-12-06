@@ -9,6 +9,7 @@ Contract (from the project plan):
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Any, Callable
 
@@ -280,7 +281,9 @@ def compare_periods(conn: sqlite3.Connection, from_month: str, to_month: str | N
 @_safe
 def get_positions(conn: sqlite3.Connection, month: str | None = None, account: str | None = None,
                   asset: str | None = None) -> dict:
-    """Holdings with quantity, value and currency for a month (default latest)."""
+    """Holdings inside accounts (single stocks, ETF lines, coins) with value and currency for a month
+    (default latest). A note says what the sheet lists for it, e.g. which ETFs one column holds.
+    Use it for 'which stocks / ETFs / coins do I have'."""
     months = [r[0] for r in conn.execute("SELECT DISTINCT month FROM positions ORDER BY month")]
     if not months:
         return {"error": f"Positions are {NOT_TRACKED}."}
@@ -290,16 +293,30 @@ def get_positions(conn: sqlite3.Connection, month: str | None = None, account: s
         sql += " AND lower(account) = lower(?)"
         args.append(account)
     if asset:
-        sql += " AND lower(asset) = lower(?)"
-        args.append(asset)
+        known = {r[0].lower() for r in conn.execute("SELECT DISTINCT asset FROM positions")}
+        if asset.lower() not in known and conn.execute(
+                "SELECT 1 FROM snapshots WHERE lower(group_name) = lower(?) LIMIT 1", (asset,)).fetchone():
+            # A group ("Stocks", "ETFs"): the holdings of every account in it.
+            sql += (" AND account IN (SELECT account FROM snapshots WHERE month = ? AND "
+                    "lower(group_name) = lower(?))")
+            args += [m, asset]
+        else:
+            sql += " AND lower(asset) = lower(?)"
+            args.append(asset)
     rows = conn.execute(sql + " ORDER BY account, asset", args).fetchall()
     if not rows:
         assets = sorted({r[0] for r in conn.execute("SELECT asset FROM positions")})
         raise_msg = f"No positions match in {m}. Known assets: {', '.join(assets)}."
         return {"error": raise_msg}
-    return {"month": m, "positions": [
-        {"account": r["account"], "asset": r["asset"], "quantity": r["quantity"],
-         "value": _r(r["value"]), "currency": r["currency"]} for r in rows]}
+    notes = json.loads(get_meta(conn, "position_notes") or "{}")
+    out = []
+    for r in rows:
+        p = {"account": r["account"], "asset": r["asset"], "quantity": r["quantity"],
+             "value": _r(r["value"]), "currency": r["currency"]}
+        if note := notes.get(f"{r['account']}|{r['asset']}"):
+            p["note"] = note   # what the sheet says is inside (e.g. the ETFs in one column)
+        out.append(p)
+    return {"month": m, "positions": out}
 
 
 @_safe

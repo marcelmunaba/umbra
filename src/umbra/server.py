@@ -89,6 +89,21 @@ def dashboard(conn: sqlite3.Connection, year: str | None = None) -> dict:
             c[0] += r["value"]
             c[1] += v
     counted = sum(groups.values()) or 1.0
+    notes = json.loads(meta.get("position_notes") or "{}")
+    holdings: dict = {}
+    for p in conn.execute("SELECT account, asset, value, currency FROM positions WHERE month = ? "
+                          "ORDER BY account, value DESC", (latest,)):
+        try:
+            v = None if p["value"] is None else convert(conn, p["value"], p["currency"], base, latest)
+        except ToolError:
+            v = None
+        holdings.setdefault(p["account"], []).append({
+            "asset": p["asset"], "currency": p["currency"],
+            "native": None if p["value"] is None else round(p["value"], 2),
+            "value": None if v is None else round(v, 2), "note": notes.get(f"{p['account']}|{p['asset']}")})
+    for a in accounts:
+        if a["account"] in holdings:
+            a["holdings"] = holdings[a["account"]]
     gaps = conn.execute("SELECT DISTINCT account FROM gaps WHERE month = ?", (latest,)).fetchall()
     if gaps:
         warnings.append(f"Spreadsheet errors in {latest} for {', '.join(g[0] for g in gaps)}: those values are "

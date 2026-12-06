@@ -22,6 +22,26 @@ from .rates import _PAIR
 MIN_RUN = 3
 HELPER = re.compile(r"\+/-|%|\bchange\b|\bdiff|veränderung|\bgrowth\b|\breturn\b|\bvs\b|rendite", re.I)
 TOTAL = re.compile(r"\btotal\b|\bsumme?\b|\bgesamt\b|\bjumlah\b", re.I)
+
+# What kind of holding a column is, from its header or the labels written above it.
+CATEGORIES = [
+    ("ETFs", re.compile(r"\betfs?\b|\bindex ?fonds?\b", re.I)),
+    ("Stocks", re.compile(r"\baktien?\b|\bstocks?\b|\bshares\b|\bequit(?:y|ies)\b|\bsaham\b", re.I)),
+    ("Bonds", re.compile(r"\banleihen?\b|\bbonds?\b|\bobligasi\b|\bsbn\b|\bsukuk\b", re.I)),
+    ("Crypto", re.compile(r"\bcrypto|\bkrypto|\bkripto", re.I)),
+    ("Gold", re.compile(r"\bgold\b|\bemas\b|\bsilver\b|\bsilber\b|\betc\b", re.I)),
+    ("Funds", re.compile(r"\bfunds?\b|\bfonds\b|\breksa ?dana\b", re.I)),
+    ("Cash", re.compile(r"^(?:cash|bargeld|kas|tunai|trading wallet|cash wallet|rdn)\b", re.I)),
+]
+CRYPTO_TICKERS = {"BTC", "ETH", "XRP", "SOL", "ADA", "DOGE", "USDT", "USDC", "BNB", "DOT", "LTC", "AVAX",
+                  "LINK", "TRX", "XLM", "MATIC", "POL", "SHIB", "ATOM", "NEAR"}
+
+
+def category(text: str) -> str:
+    for name, rx in CATEGORIES:
+        if rx.search(text or ""):
+            return name
+    return ""
 _CCY_FORMATS = [("€", "EUR"), ("[$EUR", "EUR"), ("Rp", "IDR"), ("[$IDR", "IDR"), ("£", "GBP"),
                 ("[$GBP", "GBP"), ("¥", "JPY"), ("[$JPY", "JPY"), ("CHF", "CHF"), ("[$SGD", "SGD"),
                 ("[$USD", "USD"), ("$", "USD")]
@@ -32,6 +52,10 @@ class Column:
     letter: str
     header: str
     label: str = ""                 # title text above the header, if any
+    notes: list = field(default_factory=list)  # every label above this column and its +/- columns
+    category: str = ""              # ETFs, Stocks, Bonds, Crypto, Gold, Funds, Cash, from header or labels
+    minus: list = field(default_factory=list)  # a Total that also adds cells outside every block:
+    outside: list = field(default_factory=list)  # count it less these sibling columns; the outside cells
     numbers: int = 0
     errors: int = 0
     texts: int = 0
@@ -189,14 +213,17 @@ def _scan_sheet(ws, fws, prefix: str) -> list[Block]:
         if not cols:
             continue
         title = ""
-        for up in range(hr - 1, max(hr - 4, 0), -1):
-            t = _text(ws.cell(up, mc).value)
+        for up in range(hr - 1, max(hr - 4, 0), -1):   # the topmost line above the dates names the block
+            v = ws.cell(up, mc).value
+            if v is not None and not isinstance(v, str):
+                break
+            t = _text(v)
             if t:
                 title = t[:60]
-                break
         blk = Block(f"{prefix}{n}", ws.title, hr, get_column_letter(mc), get_column_letter(mc),
                     cols[-1].letter, a, b, months, cols, title)
         _classify(blk)
+        _annotate(blk, ws)
         blocks.append(blk)
     return blocks
 
@@ -228,6 +255,33 @@ def _classify(b: Block) -> None:
             col.role, col.total_of = "total", parts
         elif TOTAL.search(col.header) and len(values) > 1:
             col.role = "total"
+
+
+def _annotate(b: Block, ws) -> None:
+    """Collect the labels above each value column (the ETF names over "ETFs", "Aktien" over AAPL) and
+    the kind of holding they describe."""
+    if b.layout != "wide":
+        return
+    cols = b.columns
+    for i, col in enumerate(cols):
+        if col.role != "value":
+            continue
+        span = [col]
+        for nxt in cols[i + 1:]:
+            if nxt.role != "helper":
+                break
+            span.append(nxt)
+        notes = []
+        for up in range(max(b.header_row - 4, 1), b.header_row):
+            for c in span:
+                v = ws[f"{c.letter}{up}"].value
+                t = _text(v) if isinstance(v, str) else ""
+                if t and t != col.header and t not in notes:
+                    notes.append(t[:60])
+        col.notes = notes
+        head = col.header.strip()
+        col.category = (category(head) or next((k for n in reversed(notes) if (k := category(n))), "")
+                        or ("Crypto" if head.upper() in CRYPTO_TICKERS else ""))
 
 
 def scan(path: str | Path) -> tuple[list[Block], object, object]:
@@ -382,7 +436,7 @@ def trace(fwb, cells: list[tuple[str, str]], max_depth: int = 12, is_rate=None) 
     return t
 
 
-def mark_feeds(blocks: list[Block], tr: Trace) -> list[str]:
+def mark_feeds(blocks: list[Block], tr: Trace, values=None) -> list[str]:
     """Record, per column, the months whose cell feeds the traced total.
 
     If an input lies outside every block, the nearest formula above it that is inside a
@@ -392,7 +446,7 @@ def mark_feeds(blocks: list[Block], tr: Trace) -> list[str]:
     where: dict = {}
     for b in blocks:
         for col in b.columns:
-            col.feeds, col.converted_by, col.share = set(), [], 1.0
+            col.feeds, col.converted_by, col.share, col.minus, col.outside = set(), [], 1.0, [], []
             for r in range(b.first_row, b.last_row + 1):
                 where[(b.sheet, f"{col.letter}{r}")] = (col, b.month_at(r))
 
@@ -403,15 +457,40 @@ def mark_feeds(blocks: list[Block], tr: Trace) -> list[str]:
             chain.append(cell)
         return chain
 
-    promoted, lost = set(), []
+    promoted, lost, outside = set(), [], {}
     for leaf in tr.leaves:
         if leaf in where:
             continue
         up = next((a for a in ancestors(leaf) if a in where), None)
         if up:
             promoted.add(up)
+            outside.setdefault(up, []).append(leaf)
         else:
             lost.append(f"'{leaf[0]}'!{leaf[1]}")
+
+    # A Total that adds its own row's columns plus cells outside every block (a separate stock list):
+    # keep the columns, and count the Total less those columns. Only when that is the same every month.
+    kept: dict = {}
+    for cell in promoted:
+        inside = [leaf for leaf in tr.leaves if leaf in where and cell in ancestors(leaf)]
+        row = re.sub(r"[A-Z]+", "", cell[1])
+        if inside and all(lf[0] == cell[0] and re.sub(r"[A-Z]+", "", lf[1]) == row
+                          and where[lf][0] is not where[cell][0] for lf in inside):
+            kept.setdefault(id(where[cell][0]), []).append(
+                (cell, tuple(sorted({where[lf][0].letter for lf in inside}))))
+    def blank(sheet: str, coord: str) -> bool:
+        v = values[sheet][coord].value if values is not None else None
+        return values is not None and (v is None or v == 0)
+
+    remainder, union = set(), {}
+    for k, v in kept.items():
+        u = tuple(sorted({c for _, sibs in v for c in sibs}))
+        # A month whose Total skips a column is fine when that column is empty or 0 there.
+        if all(set(sibs) == set(u) or all(blank(cell[0], f"{c}{re.sub(r'[A-Z]+', '', cell[1])}")
+                                           for c in set(u) - set(sibs)) for cell, sibs in v):
+            remainder.add(k)
+            union[k] = list(u)
+    keep_under = {cell for k in remainder for cell, _ in kept[k]}
     def share(cell) -> float:
         f = tr.factor.get(cell, 1.0)
         for a in ancestors(cell):
@@ -420,7 +499,7 @@ def mark_feeds(blocks: list[Block], tr: Trace) -> list[str]:
 
     conv: dict = {}
     for leaf, c in tr.leaves.items():
-        if leaf in where and not any(a in promoted for a in ancestors(leaf)):
+        if leaf in where and not any(a in promoted and a not in keep_under for a in ancestors(leaf)):
             col, month = where[leaf]
             col.feeds.add(month)
             col.share = share(leaf)
@@ -430,6 +509,9 @@ def mark_feeds(blocks: list[Block], tr: Trace) -> list[str]:
         col, month = where[cell]
         col.feeds.add(month)
         col.share = share(cell)
+        if cell in keep_under:
+            col.minus = union[id(col)]
+            col.outside = col.outside + [lf for lf in outside[cell] if lf not in col.outside][:4]
     for b in blocks:
         for col in b.columns:
             col.converted_by = sorted(conv.get(id(col), ()))

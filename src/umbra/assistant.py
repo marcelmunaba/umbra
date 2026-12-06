@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from .llm import Config, LLMError, Ollama
 from .months import add_months
+from .db import get_meta
 from .tools import TOOL_SCHEMAS, call_tool, compare_periods, describe, get_income, get_total
 
 SYSTEM_PROMPT = """You are Umbra, a calm, precise robot analyst for the user's own portfolio tracker.
@@ -79,6 +80,8 @@ def _contents(conn: sqlite3.Connection) -> tuple[dict, str]:
         "accounts": [f"{a['account']} (group: {a['group']}, {a['currency']})" for a in d["accounts"]],
         "groups": d["groups"],
         "assets_with_positions": d["assets"],
+        **({"what_the_sheet_lists_per_holding": notes} if (notes := json.loads(
+            get_meta(conn, "position_notes") or "{}")) else {}),
         "instruments_with_prices": d["instruments"],
         "currencies": d["currencies"],
         "tracked": {k: v for k, v in d["tracked"].items()},
