@@ -97,6 +97,132 @@ def cmd_rates_template(a: argparse.Namespace) -> int:
     return 0
 
 
+def _print_answer(ans, show_sources: bool = True) -> None:
+    print(ans.text or "(no answer)")
+    if show_sources and ans.calls:
+        dim = "\033[2m" if sys.stdout.isatty() else ""
+        reset = "\033[0m" if dim else ""
+        print(f"{dim}  from: " + "; ".join(c.label() for c in ans.calls) + reset)
+
+
+def _assistant(a: argparse.Namespace):
+    from .assistant import Assistant
+    from .llm import load_config
+
+    cfg = load_config()
+    if getattr(a, "model", None):
+        cfg.model = a.model
+    if getattr(a, "mode", None):
+        cfg.mode = a.mode
+    return Assistant(dbmod.connect(a.db, read_only=True), cfg)
+
+
+def cmd_ask(a: argparse.Namespace) -> int:
+    from .llm import LLMError
+
+    try:
+        _print_answer(_assistant(a).ask(" ".join(a.question)))
+    except LLMError as e:
+        print(e, file=sys.stderr)
+        return 2
+    return 0
+
+
+def cmd_chat(a: argparse.Namespace) -> int:
+    from .llm import LLMError
+
+    try:
+        bot = _assistant(a)
+    except LLMError as e:
+        print(e, file=sys.stderr)
+        return 2
+    print(f"umbra · {bot.model} · {bot.cfg.mode} mode · offline. Ask about your tracker. "
+          "/reset clears the conversation, /quit exits.")
+    while True:
+        try:
+            q = input("\nyou › ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if not q:
+            continue
+        if q in ("/quit", "/exit", "/q"):
+            return 0
+        if q == "/reset":
+            bot.reset()
+            print("Conversation cleared.")
+            continue
+        try:
+            print()
+            _print_answer(bot.ask(q))
+        except LLMError as e:
+            print(e, file=sys.stderr)
+
+
+def cmd_doctor(a: argparse.Namespace) -> int:
+    import tempfile
+    import time
+
+    from .assistant import Assistant
+    from .evals import questions
+    from .llm import LLMError, Ollama, load_config
+    from .samples import build_sample
+
+    ok = lambda m: print(f"  ✓ {m}")
+    bad = lambda m: print(f"  ✗ {m}")
+    cfg = load_config()
+    if a.model:
+        cfg.model = a.model
+    if a.mode:
+        cfg.mode = a.mode
+    print("Checking setup")
+    try:
+        client = Ollama(cfg)
+        model = client.resolve_model()
+        ok(f"Ollama reachable at {cfg.host}, model {model}")
+        caps = client.capabilities(model)
+    except LLMError as e:
+        bad(str(e))
+        return 2
+    if "tools" in caps:
+        ok("model supports tool calling")
+    else:
+        bad("model does not list tool calling; use 'mode: stuffed' in ~/.umbra/config.yaml")
+        cfg.mode = "stuffed"
+    if dbmod.default_db_path().exists() or a.db:
+        ok("your portfolio database exists")
+    else:
+        print("  · no portfolio imported yet (run 'umbra import')")
+    if a.quick:
+        return 0
+
+    mapping_path = Path(__file__).resolve().parents[2] / "samples" / "sample_mapping.yaml"
+    print(f"\nRunning the 10 test questions on the sample workbook ({cfg.mode} mode)")
+    with tempfile.TemporaryDirectory() as tmp:
+        wb = build_sample(Path(tmp) / "sample.xlsx")
+        conn = dbmod.connect(Path(tmp) / "sample.db")
+        import_workbook(wb, mappingmod.load(mapping_path), conn)
+        passed = 0
+        for i, q in enumerate(questions(), 1):
+            bot = Assistant(conn, cfg, client)  # fresh conversation per question
+            t0 = time.time()
+            try:
+                ans = bot.ask(q.text)
+            except LLMError as e:
+                bad(f"{i}. {q.text}  ({e})")
+                continue
+            good = q.check(ans.text)
+            passed += good
+            (ok if good else bad)(f"{i}. {q.text}  [{time.time() - t0:.0f}s]")
+            if not good or a.verbose:
+                print(f"      expected: {q.expect}")
+                print("      answer:   " + ans.text.replace("\n", "\n                "))
+                print("      tools:    " + ("; ".join(c.label() for c in ans.calls) or "none"))
+    verdict = "PASS" if passed >= 8 else "FAIL"
+    print(f"\n{passed}/10 correct — {verdict} (needs 8)")
+    return 0 if passed >= 8 else 1
+
+
 def cmd_sample(a: argparse.Namespace) -> int:
     from .samples import build_sample
 
@@ -122,6 +248,21 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("describe", help="show accounts, groups and instruments found at import")
     p.set_defaults(func=cmd_describe)
+
+    for name, helptext in (("chat", "chat with your tracker"), ("ask", "ask one question")):
+        p = sub.add_parser(name, help=helptext)
+        if name == "ask":
+            p.add_argument("question", nargs="+")
+        p.add_argument("--model", help="Ollama model (default: config.yaml or first installed)")
+        p.add_argument("--mode", choices=["tools", "stuffed"])
+        p.set_defaults(func=cmd_ask if name == "ask" else cmd_chat)
+
+    p = sub.add_parser("doctor", help="check Ollama and the model, then run the 10 test questions")
+    p.add_argument("--model")
+    p.add_argument("--mode", choices=["tools", "stuffed"])
+    p.add_argument("--quick", action="store_true", help="only check the setup")
+    p.add_argument("--verbose", "-v", action="store_true", help="show every answer")
+    p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("rates-template", help="write a rates.csv listing the exchange rates still missing")
     p.add_argument("--out", default=str(dbmod.data_dir() / "rates.csv"))

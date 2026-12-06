@@ -222,6 +222,11 @@ def compare_periods(conn: sqlite3.Connection, from_month: str, to_month: str | N
         out["rates_used"] = _rates_used(used)
     gaps = _gaps(conn, [start, end], kind, name)
     if gaps:
+        low = [w for w, m in (("start", start), ("end", end)) if m in gaps["missing_values"]]
+        effect = {"start": "so the start value is too low and the change looks bigger than it was",
+                  "end": "so the end value is too low and the change looks smaller than it was"}
+        gaps["note"] = ("Some cells were spreadsheet errors and were skipped, "
+                        + "; ".join(effect[w] for w in low) + ". The change is not reliable.")
         out["incomplete"] = gaps
     return out
 
