@@ -241,6 +241,8 @@ def _cur(d) -> str | None:
 
 
 def _handler(app: App, port: int):
+    # Read once, so a running server always serves the page that matches its own code.
+    page = resources.files("umbra").joinpath("web/index.html").read_bytes()
     allowed_hosts = {f"localhost:{port}", f"127.0.0.1:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -301,7 +303,6 @@ def _handler(app: App, port: int):
             if not self._guard():
                 return
             if self.path in ("/", "/index.html"):
-                page = resources.files("umbra").joinpath("web/index.html").read_bytes()
                 self._send(200, page, "text/html; charset=utf-8")
             elif self.path == "/api/status":
                 self._json({"has_mapping": app.mapping_path().exists()})

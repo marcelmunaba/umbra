@@ -18,7 +18,7 @@ An AI-powered assistant for your Excel portfolio tracker. Ask questions in plain
 
 umbra currently works with [Ollama](https://ollama.com) only. Support for other local runtimes (LM Studio, llama.cpp's server, LocalAI and similar) is planned.
 
-How well questions are understood depends on the local model you run. Small models work, but larger ones phrase answers better and handle vaguer questions; `umbra doctor` runs ten test questions so you can compare models.
+**Performance depends on the local model you run.** How well umbra understands a question, how good its analysis is, and how fast it answers all come down to the model and your computer. Small models work and are quick, but larger ones phrase answers better, handle vaguer questions and give sharper analysis, at the cost of speed and memory. The numbers themselves don't depend on the model: the tools compute them. `umbra doctor` runs ten test questions so you can compare models on your machine.
 
 umbra makes no network calls of its own: no telemetry, no cloud model, no automatic updates.
 
