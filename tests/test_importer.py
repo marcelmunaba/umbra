@@ -180,3 +180,12 @@ def test_on_error_skip_and_future_rows(tmp_path, sample_path, sample_mapping):
     assert c.execute("SELECT count(*) FROM fx_rates").fetchone()[0] == 14 - 1
     assert any("skipped 1 cells with spreadsheet errors" in w for w in res.warnings)
     assert any("ignored 6 rows dated after 2025-06" in w for w in res.warnings)
+
+
+def test_top_level_on_error_is_the_default_for_sources():
+    m = mapping.validate({"base_currency": "EUR", "on_error": "skip", "sources": [
+        {"sheet": "S", "target": "snapshots", "header": {"row": 1}, "month_column": "A",
+         "columns": {"B": {"account": "x", "currency": "EUR"}}},
+        {"sheet": "S", "target": "snapshots", "header": {"row": 1}, "month_column": "A", "on_error": "stop",
+         "columns": {"C": {"account": "y", "currency": "EUR"}}}]})
+    assert [s["on_error"] for s in m["sources"]] == ["skip", "stop"]

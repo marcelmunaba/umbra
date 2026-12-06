@@ -115,8 +115,33 @@ def _total(conn: sqlite3.Connection, month: str, currency: str, kind: str, name:
         args.append(name)
     rows = conn.execute(sql, args).fetchall()
     if not rows:
-        raise ToolError(f"No values for {name or 'the portfolio'} in {month}.")
+        gaps = _gaps(conn, [month], kind, name)
+        why = " (the cells were spreadsheet errors in the workbook)" if gaps else ""
+        raise ToolError(f"No values for {name or 'the portfolio'} in {month}{why}.")
     return sum(convert(conn, r["value"], r["currency"], currency, month) for r in rows), len(rows)
+
+
+def _gaps(conn: sqlite3.Connection, months: list[str], kind: str, name: str | None) -> dict | None:
+    """Accounts whose value is missing (spreadsheet error at import) in these months and scope."""
+    sql = f"SELECT DISTINCT g.month, g.account, g.cell FROM gaps g WHERE g.month IN ({','.join('?' * len(months))})"
+    args: list[Any] = list(months)
+    if kind == "account":
+        sql += " AND g.account = ?"
+        args.append(name)
+    elif kind == "group":
+        sql += " AND g.account IN (SELECT account FROM snapshots WHERE group_name = ?)"
+        args.append(name)
+    rows = conn.execute(sql + " ORDER BY g.month, g.account", args).fetchall()
+    if not rows:
+        return None
+    missing: dict[str, list[str]] = {}
+    for r in rows:
+        missing.setdefault(r["month"], [])
+        if r["account"] not in missing[r["month"]]:
+            missing[r["month"]].append(r["account"])
+    return {"missing_values": missing,
+            "note": "Some cells for these accounts were spreadsheet errors (e.g. #N/A) and were "
+                    "skipped, so this figure is too low. Re-save the workbook in Excel to fix."}
 
 
 def _scope_label(kind: str, name: str | None) -> str:
@@ -144,8 +169,12 @@ def get_total(conn: sqlite3.Connection, month: str | None = None, currency: str 
     kind, name = _resolve_scope(conn, scope)
     ccy = _currency(conn, currency)
     total, n = _total(conn, m, ccy, kind, name)
-    return {"month": m, "currency": ccy, "scope": _scope_label(kind, name),
-            "total": _r(total), "accounts_counted": n}
+    out = {"month": m, "currency": ccy, "scope": _scope_label(kind, name),
+           "total": _r(total), "accounts_counted": n}
+    gaps = _gaps(conn, [m], kind, name)
+    if gaps:
+        out["incomplete"] = gaps
+    return out
 
 
 @_safe
@@ -166,9 +195,13 @@ def compare_periods(conn: sqlite3.Connection, from_month: str, to_month: str | N
     ann = None
     if span >= 12 and a > 0 and b > 0:
         ann = ((b / a) ** (12 / span) - 1) * 100
-    return {"from_month": start, "to_month": end, "months": span, "currency": ccy,
-            "scope": _scope_label(kind, name), "start": _r(a), "end": _r(b),
-            "change": _r(b - a), "change_pct": _r(pct), "annualised_pct": _r(ann)}
+    out = {"from_month": start, "to_month": end, "months": span, "currency": ccy,
+           "scope": _scope_label(kind, name), "start": _r(a), "end": _r(b),
+           "change": _r(b - a), "change_pct": _r(pct), "annualised_pct": _r(ann)}
+    gaps = _gaps(conn, [start, end], kind, name)
+    if gaps:
+        out["incomplete"] = gaps
+    return out
 
 
 @_safe

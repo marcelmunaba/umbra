@@ -146,6 +146,8 @@ class _Reader:
         self.ws = wb.sheet(src["sheet"])
         self.skipped_errors = 0
         self.skipped_future = 0
+        self.last_was_error = False   # set by number() when it skipped an error cell
+        self.gaps: list[dict] = []    # snapshot values lost to skipped errors
 
     def coord(self, row: int, col: int) -> str:
         return f"{get_column_letter(col)}{row}"
@@ -155,6 +157,7 @@ class _Reader:
 
     def number(self, row: int, col: int) -> float | None:
         """Numeric cell value, None if empty. Records a problem for bad data."""
+        self.last_was_error = False
         v = self.ws.cell(row, col).value
         if isinstance(v, bool):
             self.problems.append(f"{self.where(row, col)} holds TRUE/FALSE, expected a number")
@@ -174,6 +177,7 @@ class _Reader:
         if s.upper() in EXCEL_ERRORS:
             if self.src.get("on_error") == "skip":
                 self.skipped_errors += 1  # reported once per source, see _extract
+                self.last_was_error = True
             else:
                 self.problems.append(f"{self.where(row, col)} is a spreadsheet error ({s})")
             return None
@@ -227,6 +231,9 @@ def _extract_wide(r: _Reader, src: dict) -> list[dict]:
                     (attrs.get("to_month") and month > attrs["to_month"]):
                 continue
             val = r.number(row, col)
+            if val is None and r.last_was_error and target == "snapshots":
+                r.gaps.append({"month": month, "account": attrs["account"],
+                               "source": src["name"], "cell": r.where(row, col)})
             if val is None or (target == "positions" and val == 0):
                 continue  # a zero position means "not held"
             rec = {"month": month, "source": src["name"], "cell": r.where(row, col)}
@@ -442,6 +449,8 @@ def import_workbook(workbook: str | Path, mapping: dict, conn: sqlite3.Connectio
         except ImportFailed as e:
             problems.extend(e.problems)
             continue
+        seen = {(g["month"], g["account"], g["cell"]) for g in rows["gaps"]}
+        rows["gaps"].extend(g for g in reader.gaps if (g["month"], g["account"], g["cell"]) not in seen)
         if reader.skipped_errors:
             warnings.append(f"source '{src['name']}': skipped {reader.skipped_errors} cells with "
                             "spreadsheet errors (on_error: skip)")

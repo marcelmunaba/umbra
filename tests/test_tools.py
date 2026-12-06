@@ -144,3 +144,27 @@ def test_describe(conn):
     assert d["base_currency"] == "EUR"
     assert "Shared" in d["groups"] and "ACME" in d["instruments"]
     assert d["tracked"] == {"positions": True, "prices": True, "fx_rates": True, "income": True}
+
+
+def test_skipped_error_cells_flag_totals_incomplete(tmp_path, sample_path, sample_mapping):
+    import copy
+    import openpyxl
+    wb = openpyxl.load_workbook(sample_path)
+    wb["Local"]["K25"] = "#N/A"  # Ridge Cash, 2025-05
+    wb.save(sample_path)
+    m = copy.deepcopy(sample_mapping)
+    m["checks"] = []
+    for s in m["sources"]:  # already-validated mapping: set it per source
+        s["on_error"] = "skip"
+    c = db.connect(tmp_path / "g.db")
+    res = import_workbook(sample_path, m, c)
+    assert any("skipped 1 cells" in w for w in res.warnings)
+
+    may = get_total(c, month="2025-05")
+    assert may["incomplete"]["missing_values"] == {"2025-05": ["Ridge Cash"]}
+    assert may["total"] == pytest.approx(total_eur("2025-05") - total_eur("2025-05", accounts={"Ridge Cash"}), abs=0.01)
+    assert "incomplete" not in get_total(c, month="2025-06")
+    assert "incomplete" not in get_total(c, month="2025-05", scope="account:Kiel Tagesgeld")
+    assert "incomplete" in get_total(c, month="2025-05", scope="group:Cash (local)")
+    assert "incomplete" in compare_periods(c, from_month="2025-05", to_month="2025-12")
+    assert "spreadsheet errors" in get_total(c, month="2025-05", scope="account:Ridge Cash")["error"]

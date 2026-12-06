@@ -158,12 +158,14 @@ def validate(raw: Any) -> dict:
     sources = raw.get("sources")
     if not isinstance(sources, list) or not sources:
         raise MappingError("'sources' must be a non-empty list")
+    default_on_error = raw.get("on_error", "stop")  # default for every source
     checks = raw.get("checks", [])
     if "check" in raw:
         checks = [raw["check"], *checks]
     m = {
         "base_currency": base.strip().upper(),
-        "sources": [_validate_source(i, s) for i, s in enumerate(sources)],
+        "sources": [_validate_source(i, {"on_error": default_on_error, **s} if isinstance(s, dict) else s)
+                    for i, s in enumerate(sources)],
         "checks": [_validate_check(i, c) for i, c in enumerate(checks)],
     }
     if not any(s["target"] == "snapshots" for s in m["sources"]):

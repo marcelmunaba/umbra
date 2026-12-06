@@ -56,13 +56,19 @@ CREATE TABLE IF NOT EXISTS income (
     source         TEXT,
     cell           TEXT
 );
+CREATE TABLE IF NOT EXISTS gaps (     -- snapshot cells skipped because of spreadsheet errors
+    month    TEXT NOT NULL,
+    account  TEXT NOT NULL,
+    source   TEXT,
+    cell     TEXT
+);
 CREATE TABLE IF NOT EXISTS meta (
     key    TEXT PRIMARY KEY,
     value  TEXT
 );
 """
 
-TABLES = ("snapshots", "positions", "prices", "fx_rates", "income")
+TABLES = ("snapshots", "positions", "prices", "fx_rates", "income", "gaps")
 
 
 def data_dir() -> Path:
