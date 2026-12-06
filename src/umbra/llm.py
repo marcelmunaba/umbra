@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 from urllib.parse import urlparse
 
 import yaml
@@ -90,9 +91,40 @@ class Ollama:
             return self.cfg.model
         return installed[0]
 
-    def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None) -> dict:
-        body = {"model": model, "messages": messages, "stream": False,
+    def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
+             on_token: Callable[[str], None] | None = None) -> dict:
+        """One assistant message. With on_token, the reply is streamed and each piece of
+        text is passed to on_token as it arrives; tool calls are collected along the way."""
+        body = {"model": model, "messages": messages, "stream": on_token is not None,
                 "options": {"temperature": self.cfg.temperature}, "think": self.cfg.think}
         if tools:
             body["tools"] = tools
-        return self._post("/api/chat", body).get("message", {})
+        if on_token is None:
+            return self._post("/api/chat", body).get("message", {})
+
+        req = urllib.request.Request(self.cfg.host + "/api/chat", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        content, tool_calls = [], []
+        try:
+            with urllib.request.urlopen(req, timeout=self.cfg.timeout) as r:
+                for line in r:  # newline-delimited JSON chunks
+                    if not line.strip():
+                        continue
+                    chunk = json.loads(line)
+                    if "error" in chunk:
+                        raise LLMError(f"Ollama: {chunk['error']}")
+                    msg = chunk.get("message", {})
+                    if msg.get("content"):
+                        content.append(msg["content"])
+                        on_token(msg["content"])
+                    tool_calls.extend(msg.get("tool_calls") or [])
+                    if chunk.get("done"):
+                        break
+        except urllib.error.HTTPError as e:
+            raise LLMError(f"Ollama /api/chat failed: {e.code} {e.read().decode(errors='replace')[:300]}")
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+            raise LLMError(f"Can't reach Ollama at {self.cfg.host} ({e}). Is it running? Try 'ollama serve'.")
+        out = {"role": "assistant", "content": "".join(content)}
+        if tool_calls:
+            out["tool_calls"] = tool_calls
+        return out

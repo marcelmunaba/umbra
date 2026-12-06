@@ -12,7 +12,7 @@ class FakeOllama:
     def resolve_model(self):
         return "fake"
 
-    def chat(self, model, messages, tools=None):
+    def chat(self, model, messages, tools=None, on_token=None):
         last = messages[-1]
         if last["role"] == "user":
             return {"content": "", "tool_calls": [{"function": {"name": "get_total", "arguments": {}}}]}

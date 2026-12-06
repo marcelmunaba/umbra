@@ -105,6 +105,32 @@ def _print_answer(ans, show_sources: bool = True) -> None:
         print(f"{dim}  from: " + "; ".join(c.label() for c in ans.calls) + reset)
 
 
+def _stream(bot, question: str) -> None:
+    """Ask, printing the reply token by token and each tool lookup as it happens."""
+    tty = sys.stdout.isatty()
+    dim, reset = ("\033[2m", "\033[0m") if tty else ("", "")
+    state = {"text": False}
+
+    def on_token(t: str) -> None:
+        if not state["text"]:
+            t = t.lstrip()
+            if not t:
+                return
+            state["text"] = True
+        print(t, end="", flush=True)
+
+    def on_tool(call) -> None:
+        if state["text"]:          # the model wrote something before calling a tool
+            print()
+            state["text"] = False
+        print(f"{dim}  · {call.label()}{reset}", flush=True)
+
+    ans = bot.ask(question, on_token=on_token, on_tool=on_tool)
+    if not ans.text:
+        print("(no answer)", end="")
+    print()
+
+
 def _assistant(a: argparse.Namespace):
     from .assistant import Assistant
     from .llm import load_config
@@ -121,7 +147,7 @@ def cmd_ask(a: argparse.Namespace) -> int:
     from .llm import LLMError
 
     try:
-        _print_answer(_assistant(a).ask(" ".join(a.question)))
+        _stream(_assistant(a), " ".join(a.question))
     except LLMError as e:
         print(e, file=sys.stderr)
         return 2
@@ -154,7 +180,7 @@ def cmd_chat(a: argparse.Namespace) -> int:
             continue
         try:
             print()
-            _print_answer(bot.ask(q))
+            _stream(bot, q)
         except LLMError as e:
             print(e, file=sys.stderr)
 

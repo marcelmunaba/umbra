@@ -119,17 +119,19 @@ class Assistant:
         prompt, self._stuffed_calls = build_system_prompt(self.conn, self.cfg.mode)
         self.messages: list[dict] = [{"role": "system", "content": prompt}]
 
-    def ask(self, question: str) -> Answer:
+    def ask(self, question: str, on_token=None, on_tool=None) -> Answer:
+        """Answer a question. on_token(text) receives the reply as it streams;
+        on_tool(ToolCall) is called after each tool runs."""
         self.messages.append({"role": "user", "content": question})
         if self.cfg.mode == "stuffed":
-            msg = self.client.chat(self.model, self.messages)
+            msg = self.client.chat(self.model, self.messages, on_token=on_token)
             text = (msg.get("content") or "").strip()
             self.messages.append({"role": "assistant", "content": text})
             return Answer(text, list(self._stuffed_calls))
 
         calls: list[ToolCall] = []
         for _ in range(self.cfg.max_tool_rounds):
-            msg = self.client.chat(self.model, self.messages, TOOL_SCHEMAS)
+            msg = self.client.chat(self.model, self.messages, TOOL_SCHEMAS, on_token=on_token)
             tool_calls = msg.get("tool_calls") or []
             self.messages.append({"role": "assistant", "content": msg.get("content") or "",
                                   **({"tool_calls": tool_calls} if tool_calls else {})})
@@ -140,11 +142,13 @@ class Assistant:
                 name, args = fn.get("name", ""), _args(fn.get("arguments"))
                 result = call_tool(self.conn, name, args)
                 calls.append(ToolCall(name, args, result))
+                if on_tool:
+                    on_tool(calls[-1])
                 self.messages.append({"role": "tool", "tool_name": name,
                                       "content": json.dumps(result, ensure_ascii=False)})
         # Too many rounds: ask for an answer from what it has, without tools.
         self.messages.append({"role": "user", "content": "Answer now using only the tool results above."})
-        msg = self.client.chat(self.model, self.messages)
+        msg = self.client.chat(self.model, self.messages, on_token=on_token)
         text = (msg.get("content") or "").strip()
         self.messages.append({"role": "assistant", "content": text})
         return Answer(text, calls)
