@@ -49,7 +49,7 @@ def test_unknown_month_and_scope_are_errors(conn):
 def test_no_fx_rate_is_an_error_not_a_guess(conn):
     r = get_total(conn, currency="JPY")
     assert "total" not in r
-    assert "→JPY exchange rate in the workbook for 2025-12" in r["error"]
+    assert "→JPY exchange rate for 2025-12" in r["error"]
 
 
 def test_compare_periods_ytd(conn):

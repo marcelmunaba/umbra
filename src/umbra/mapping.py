@@ -162,8 +162,16 @@ def validate(raw: Any) -> dict:
     checks = raw.get("checks", [])
     if "check" in raw:
         checks = [raw["check"], *checks]
+    rates = raw.get("rates", "auto")
+    if rates is False or rates is None:
+        rates = "off"
+    if rates not in ("auto", "off") and not (
+            isinstance(rates, dict) and rates and set(rates) <= {"file", "sheet"}
+            and all(isinstance(v, str) and v.strip() for v in rates.values())):
+        raise MappingError("'rates' must be auto (default), off, or {file: rates.csv} and/or {sheet: Rates}")
     m = {
         "base_currency": base.strip().upper(),
+        "rates": rates,
         "sources": [_validate_source(i, {"on_error": default_on_error, **s} if isinstance(s, dict) else s)
                     for i, s in enumerate(sources)],
         "checks": [_validate_check(i, c) for i, c in enumerate(checks)],
@@ -175,4 +183,6 @@ def validate(raw: Any) -> dict:
 
 def load(path: str | Path) -> dict:
     with open(path, encoding="utf-8") as f:
-        return validate(yaml.safe_load(f))
+        m = validate(yaml.safe_load(f))
+    m["dir"] = str(Path(path).expanduser().resolve().parent)  # rates.csv is looked up here
+    return m

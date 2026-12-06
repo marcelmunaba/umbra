@@ -72,39 +72,55 @@ def _resolve_scope(conn: sqlite3.Connection, scope: str | None) -> tuple[str, st
                     f"Groups: {', '.join(sorted(groups)) or 'none'}.")
 
 
-def _rate(conn: sqlite3.Connection, month: str, frm: str, to: str) -> float | None:
-    row = conn.execute("SELECT rate FROM fx_rates WHERE month=? AND from_ccy=? AND to_ccy=?",
+def _rate(conn: sqlite3.Connection, month: str, frm: str, to: str) -> tuple[float, str] | None:
+    """(rate, where it came from) for 1 frm in to, using the stored pair or its inverse."""
+    row = conn.execute("SELECT rate, source FROM fx_rates WHERE month=? AND from_ccy=? AND to_ccy=?",
                        (month, frm, to)).fetchone()
     if row:
-        return row[0]
-    row = conn.execute("SELECT rate FROM fx_rates WHERE month=? AND from_ccy=? AND to_ccy=?",
+        return row[0], row[1] or "workbook"
+    row = conn.execute("SELECT rate, source FROM fx_rates WHERE month=? AND from_ccy=? AND to_ccy=?",
                        (month, to, frm)).fetchone()
     if row and row[0]:
-        return 1.0 / row[0]
+        return 1.0 / row[0], f"{row[1] or 'workbook'} (inverted)"
     return None
 
 
-def convert(conn: sqlite3.Connection, amount: float, frm: str, to: str, month: str) -> float:
+def convert(conn: sqlite3.Connection, amount: float, frm: str, to: str, month: str,
+            used: dict | None = None) -> float:
+    """Convert with that month's rate. Records the rates it used in `used`, if given."""
     frm, to = frm.upper(), to.upper()
     if frm == to:
         return amount
-    rate = _rate(conn, month, frm, to)
-    if rate is None:
+    legs = []
+    direct = _rate(conn, month, frm, to)
+    if direct:
+        legs = [(frm, to, *direct)]
+    else:
         base = _base(conn)
         if base not in (frm, to):
             r1, r2 = _rate(conn, month, frm, base), _rate(conn, month, base, to)
-            if r1 is not None and r2 is not None:
-                rate = r1 * r2
-    if rate is None:
-        raise ToolError(f"No {frm}→{to} exchange rate in the workbook for {month}.")
+            if r1 and r2:
+                legs = [(frm, base, *r1), (base, to, *r2)]
+    if not legs:
+        raise ToolError(f"No {frm}→{to} exchange rate for {month} in the workbook or rates file.")
+    rate = 1.0
+    for f, t, r, src in legs:
+        rate *= r
+        if used is not None:
+            used[(month, f, t)] = {"month": month, "pair": f"{f}→{t}", "rate": r, "source": src}
     return amount * rate
+
+
+def _rates_used(used: dict) -> list[dict]:
+    return [used[k] for k in sorted(used)]
 
 
 def _currency(conn: sqlite3.Connection, currency: str | None) -> str:
     return (currency or _base(conn)).strip().upper()
 
 
-def _total(conn: sqlite3.Connection, month: str, currency: str, kind: str, name: str | None) -> tuple[float, int]:
+def _total(conn: sqlite3.Connection, month: str, currency: str, kind: str, name: str | None,
+           used: dict | None = None) -> tuple[float, int]:
     sql = "SELECT value, currency FROM snapshots WHERE month = ?"
     args: list[Any] = [month]
     if kind == "account":
@@ -118,7 +134,7 @@ def _total(conn: sqlite3.Connection, month: str, currency: str, kind: str, name:
         gaps = _gaps(conn, [month], kind, name)
         why = " (the cells were spreadsheet errors in the workbook)" if gaps else ""
         raise ToolError(f"No values for {name or 'the portfolio'} in {month}{why}.")
-    return sum(convert(conn, r["value"], r["currency"], currency, month) for r in rows), len(rows)
+    return sum(convert(conn, r["value"], r["currency"], currency, month, used) for r in rows), len(rows)
 
 
 def _gaps(conn: sqlite3.Connection, months: list[str], kind: str, name: str | None) -> dict | None:
@@ -168,9 +184,12 @@ def get_total(conn: sqlite3.Connection, month: str | None = None, currency: str 
     m = _resolve_month(conn, month, _snapshot_months(conn), "snapshot")
     kind, name = _resolve_scope(conn, scope)
     ccy = _currency(conn, currency)
-    total, n = _total(conn, m, ccy, kind, name)
+    used: dict = {}
+    total, n = _total(conn, m, ccy, kind, name, used)
     out = {"month": m, "currency": ccy, "scope": _scope_label(kind, name),
            "total": _r(total), "accounts_counted": n}
+    if used:
+        out["rates_used"] = _rates_used(used)
     gaps = _gaps(conn, [m], kind, name)
     if gaps:
         out["incomplete"] = gaps
@@ -188,8 +207,9 @@ def compare_periods(conn: sqlite3.Connection, from_month: str, to_month: str | N
         start, end = end, start
     kind, name = _resolve_scope(conn, scope)
     ccy = _currency(conn, currency)
-    a, _ = _total(conn, start, ccy, kind, name)
-    b, _ = _total(conn, end, ccy, kind, name)
+    used: dict = {}
+    a, _ = _total(conn, start, ccy, kind, name, used)
+    b, _ = _total(conn, end, ccy, kind, name, used)
     span = months_between(start, end)
     pct = (b - a) / a * 100 if a else None
     ann = None
@@ -198,6 +218,8 @@ def compare_periods(conn: sqlite3.Connection, from_month: str, to_month: str | N
     out = {"from_month": start, "to_month": end, "months": span, "currency": ccy,
            "scope": _scope_label(kind, name), "start": _r(a), "end": _r(b),
            "change": _r(b - a), "change_pct": _r(pct), "annualised_pct": _r(ann)}
+    if used:
+        out["rates_used"] = _rates_used(used)
     gaps = _gaps(conn, [start, end], kind, name)
     if gaps:
         out["incomplete"] = gaps

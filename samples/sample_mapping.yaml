@@ -21,6 +21,7 @@
 #   {from_month: 2025-03}         on a column: only count it from that month (to_month: until)
 #   share: 0.5                    count a jointly held account at a fraction
 #   on_error: skip                treat spreadsheet errors as missing (useful for live price/rate tables)
+#   rates: {file: rates.csv}      top level: extra exchange rates (default: auto-find a Rates sheet / rates.csv)
 # Rows dated after the current month are ignored (prefilled future rows).
 
 base_currency: EUR

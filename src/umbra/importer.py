@@ -21,6 +21,7 @@ import openpyxl
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 from . import db as dbmod
+from . import rates as ratesmod
 from .mapping import is_column_letter
 from .months import month_span, parse_month
 
@@ -388,6 +389,58 @@ def _validate(rows: dict[str, list[dict]], problems: list[str], warnings: list[s
             warnings.append(f"Account '{acct}' has no value for {', '.join(missing)}")
 
 
+def _add_extra_rates(wb: Workbook, mapping: dict, rows: dict[str, list[dict]], current: str | None,
+                     problems: list[str], warnings: list[str]) -> None:
+    """Fill months the mapped rate sources don't cover, from a rates sheet and/or rates file.
+
+    Order: mapped sources first, then a rates sheet in the workbook, then the rates file.
+    Each only adds month/currency pairs that are still missing.
+    """
+    setting = mapping.get("rates", "auto")
+    if setting == "off":
+        return
+    explicit = setting if isinstance(setting, dict) else {}
+    tables: list[tuple[Any, str, bool]] = []   # (worksheet, label, required)
+
+    mapped = {s["sheet"] for s in mapping["sources"] if s["target"] == "fx_rates"}
+    if "sheet" in explicit:
+        tables.append((wb.sheet(explicit["sheet"]) if explicit["sheet"] in wb.values.sheetnames else None,
+                       f"sheet '{explicit['sheet']}'", True))
+    elif setting == "auto":
+        for name in wb.values.sheetnames:
+            if name.strip().lower() in ratesmod.SHEET_NAMES and name not in mapped:
+                tables.append((wb.values[name], f"sheet '{name}'", False))
+                break
+
+    base_dir = Path(mapping.get("dir", "."))
+    if "file" in explicit:
+        path = (base_dir / Path(explicit["file"]).expanduser()).resolve()
+        if not path.exists():
+            problems.append(f"Rates file {path} not found.")
+            return
+        tables.append((Workbook(path).values.active, f"file '{path.name}'", True))
+    elif setting == "auto" and (base_dir / "rates.csv").exists():
+        tables.append((Workbook(base_dir / "rates.csv").values.active, "file 'rates.csv'", True))
+
+    for ws, label, required in tables:
+        if ws is None:
+            problems.append(f"Rates {label} not found in the workbook.")
+            continue
+        table = ratesmod.find_table(ws)
+        if table is None:
+            if required:
+                problems.append(f"Rates {label}: no table found. Use columns month, from, to, rate, "
+                                "or a month column followed by pair columns like USD/EUR.")
+            continue
+        read = ratesmod.read_table(ws, table, label, current)
+        added = ratesmod.fill_missing(rows["fx_rates"], read.rows)
+        rows["fx_rates"].extend(added)
+        note = f"rates {label}: added {len(added)} of {len(read.rows)} rates"
+        if read.skipped:
+            note += f", skipped {read.skipped} unreadable cells"
+        warnings.append(note + " (rates already in the workbook take priority)")
+
+
 def _mark_latest_prices(rows: list[dict]) -> None:
     latest: dict[str, str] = {}
     for r in rows:
@@ -457,6 +510,8 @@ def import_workbook(workbook: str | Path, mapping: dict, conn: sqlite3.Connectio
         if reader.skipped_future:
             warnings.append(f"source '{src['name']}': ignored {reader.skipped_future} rows dated "
                             f"after {current}")
+    if not problems:
+        _add_extra_rates(wb, mapping, rows, current, problems, warnings)
     if not problems:
         _validate(rows, problems, warnings)
     if problems:
